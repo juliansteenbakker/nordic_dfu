@@ -7,7 +7,7 @@ Working notes on adding Windows (then Linux and web) to `nordic_dfu`. Started
 
 | Step | State |
 |---|---|
-| 1. Platform interface refactor (no behaviour change) | done, uncommitted |
+| 1. Platform interface refactor (no behaviour change) | done, branch `refactor/platform-interface` |
 | 2. Pure-Dart DFU engine: package parsing + Secure DFU, fake bootloader tests | not started |
 | 3. Buttonless (with/without bonds), multi-image packages | not started |
 | 4. `flutter_ble_central` transport adapter, Windows hardware tests | not started |
@@ -32,8 +32,9 @@ packets cost a resend, not a bricked device.
 
 - Dart side is about 400 lines: one method channel (`startDfu`, `abortDfu`) and
   one event channel whose events are keyed by device address.
-- `NordicDfu` builds a `static const MethodChannel` directly and checks
-  `Platform.isAndroid`, so there is no platform interface yet.
+- `NordicDfu` built a `static const MethodChannel` directly and checked
+  `Platform.isAndroid`, with no platform interface. Step 1 moves that behind
+  `NordicDfuPlatform`, with `MethodChannelNordicDfu` as the native implementation.
 - Native side is about 1,000 lines of Kotlin and 350 lines of Swift. The real
   work happens in Nordic's libraries:
   - Android-DFU-Library, about 11.3k lines of Java. The protocol lives in
