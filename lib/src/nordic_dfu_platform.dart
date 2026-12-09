@@ -1,5 +1,6 @@
 import 'package:nordic_dfu/src/method_channel_nordic_dfu.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
+import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
 import 'package:nordic_dfu/src/parameters/darwin_parameters.dart';
 
 /// An event reported by a platform implementation for one device.
@@ -31,6 +32,7 @@ abstract class NordicDfuPlatform {
     required bool enableUnsafeExperimentalButtonlessServiceInSecureDfu,
     required AndroidParameters androidParameters,
     required DarwinParameters darwinParameters,
+    required DartParameters dartParameters,
   });
 
   /// Aborts the DFU process of [address], or all of them when it is null.

@@ -38,6 +38,7 @@ void main() {
       enableUnsafeExperimentalButtonlessServiceInSecureDfu: true,
       androidParameters: const AndroidParameters(),
       darwinParameters: const DarwinParameters(),
+      dartParameters: const DartParameters(),
     );
 
     expect(calls.single.method, 'startDfu');
