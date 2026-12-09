@@ -28,7 +28,12 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
   final List<String> _log = [];
   StreamSubscription<GattWrite>? _writes;
   bool _running = false;
+  // Starting or stopping; the button waits for it.
+  bool _busy = false;
+  // Set by the stop button, so the restart after an image does not undo it.
+  bool _stopRequested = false;
   int _firmwareSize = 0;
+  Uint8List? _sizedCommand;
 
   @override
   void dispose() {
@@ -45,10 +50,41 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
     });
   }
 
+  Future<void> _onStartPressed() async {
+    _stopRequested = false;
+    await _start();
+  }
+
+  Future<void> _onStopPressed() async {
+    _stopRequested = true;
+    await _stop();
+  }
+
   Future<void> _start() async {
-    await _peripheral.requestPermission();
-    await _writes?.cancel();
-    _writes = _peripheral.onGattWrite.listen(_onWrite);
+    if (_busy || _running || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final permission = await _peripheral.requestPermission();
+      if (permission != PeripheralBluetoothState.granted &&
+          permission != PeripheralBluetoothState.ready) {
+        _addLog('Bluetooth permission: ${permission.name}');
+        return;
+      }
+      await _writes?.cancel();
+      _writes = _peripheral.onGattWrite.listen(_onWrite);
+      await _advertise();
+      if (mounted) setState(() => _running = true);
+      _addLog('Advertising as DfuTarg');
+    } on Object catch (e) {
+      await _writes?.cancel();
+      _writes = null;
+      _addLog('Starting failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _advertise() async {
     await _peripheral.start(
       advertiseData: const AdvertiseDataCore(
         serviceUuid: DfuUuids.secureService,
@@ -71,8 +107,6 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
         ],
       ),
     );
-    setState(() => _running = true);
-    _addLog('Advertising as DfuTarg');
   }
 
   Future<void> _stop() async {
@@ -95,8 +129,16 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
     }
 
     final init = _bootloader.executedCommand;
-    if (init != null) _firmwareSize = initPacketFirmwareSize(init);
-    setState(() {});
+    if (!identical(init, _sizedCommand)) {
+      _sizedCommand = init;
+      _firmwareSize = init == null ? 0 : initPacketFirmwareSize(init);
+    }
+    // Every Control Point request, and every 4 KB of data.
+    if (mounted &&
+        (uuid == DfuUuids.secureControlPoint ||
+            _bootloader.dataOffset % 4096 < write.data.length)) {
+      setState(() {});
+    }
 
     for (final notification in output.notifications) {
       try {
@@ -115,9 +157,15 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
         'Image of ${image.length} bytes installed, CRC32 '
         '${crc32(image).toRadixString(16).padLeft(8, '0')}; restarting',
       );
+      _firmwareSize = 0;
+      _sizedCommand = null;
+      // sendData only queues the notification; stopping at once would drop
+      // the response to the last Execute.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       // A real bootloader resets here, which drops the link.
       await _stop();
       await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted || _stopRequested) return;
       await _start();
     }
   }
@@ -134,7 +182,11 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
         actions: [
           IconButton(
             icon: Icon(_running ? Icons.stop : Icons.play_arrow),
-            onPressed: _running ? _stop : _start,
+            onPressed: _busy
+                ? null
+                : _running
+                    ? _onStopPressed
+                    : _onStartPressed,
           ),
         ],
       ),

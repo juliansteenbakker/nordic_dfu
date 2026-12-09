@@ -11,3 +11,4 @@ analyzer:
     - macos/**
     - linux/**
     - packages/**
+    - tool/**
