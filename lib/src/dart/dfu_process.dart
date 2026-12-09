@@ -259,6 +259,10 @@ class DfuProcess {
         return connection;
       } on DfuAbortedException {
         rethrow;
+      } on DfuException {
+        // The transport's own verdict, such as no device picked; another
+        // attempt would only ask again.
+        rethrow;
       } on Object catch (e) {
         lastError = e;
         log?.call('Connection attempt $attempt failed: $e');

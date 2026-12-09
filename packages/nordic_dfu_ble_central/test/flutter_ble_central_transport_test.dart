@@ -226,6 +226,7 @@ void main() {
 
   test('normalizeAddress turns a MAC address into the decimal form', () {
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: _SimulatedCentral(FakeDfuTransport([])),
     );
     expect(transport.normalizeAddress('C0:FF:EE:00:00:10'), _address);
@@ -236,7 +237,10 @@ void main() {
     final central = _SimulatedCentral(
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..refuseConnection = true;
-    final transport = FlutterBleCentralTransport(central: central);
+    final transport = FlutterBleCentralTransport(
+      central: central,
+      addressFormat: DeviceAddressFormat.decimal,
+    );
 
     await expectLater(
       transport.connect(_address, timeout: const Duration(milliseconds: 50)),
@@ -254,6 +258,7 @@ void main() {
     final central = _SimulatedCentral(FakeDfuTransport([device]));
     final dfu = DartNordicDfu(
       transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.decimal,
         central: central,
         mtuSettleTime: Duration.zero,
       ),
@@ -284,15 +289,119 @@ void main() {
     expect(events, contains('onEnablingDfuMode'));
     expect(events.last, 'onDfuCompleted');
     // The bootloader was found by scanning and reached at address + 1.
-    expect(central.calls, contains('start ${DfuUuids.secureService}'));
+    expect(central.calls, contains('start ${dfuServices.join(',')}'));
     expect(central.calls, contains('stop'));
     expect(central.calls, contains('connect ${0xC0FFEE000011}'));
+  });
+
+  test('normalizeAddress keeps the colon form BlueZ reports', () {
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.colonHex,
+      central: _SimulatedCentral(FakeDfuTransport([])),
+    );
+    expect(
+      transport.normalizeAddress('c0:ff:ee:00:00:10'),
+      'C0:FF:EE:00:00:10',
+    );
+    expect(transport.normalizeAddress(_address), 'C0:FF:EE:00:00:10');
+    expect(
+      transport.bootloaderAddress('C0:FF:EE:00:00:10'),
+      'C0:FF:EE:00:00:11',
+    );
+  });
+
+  test('shares one scan between updates', () async {
+    // A scan of the fake only ends once it has something to report.
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    );
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first =
+        transport.scan(serviceUuids: [DfuUuids.secureService]).listen((_) {});
+    final second =
+        transport.scan(serviceUuids: [DfuUuids.legacyService]).listen((_) {});
+    await pumpEventQueue();
+    await first.cancel();
+    expect(central.calls.where((c) => c.startsWith('start')), hasLength(1));
+    expect(central.calls, isNot(contains('stop')));
+
+    await second.cancel();
+    expect(central.calls.last, 'stop');
+  });
+
+  Future<String?> startWeb(DartNordicDfu dfu) => dfu.startDfu(
+        address: _address,
+        filePath: 'fw.zip',
+        name: null,
+        fileInAsset: false,
+        forceDfu: false,
+        numberOfPackets: null,
+        enableUnsafeExperimentalButtonlessServiceInSecureDfu: false,
+        androidParameters: const AndroidParameters(),
+        darwinParameters: const DarwinParameters(),
+        dartParameters: const DartParameters(
+          dataObjectPreparationDelay: Duration.zero,
+        ),
+      );
+
+  test('asks the user for the bootloader on the web', () async {
+    final device = SimulatedDfuDevice(address: _address);
+    final central = _SimulatedCentral(FakeDfuTransport([device]));
+    final picks = <List<String>>[];
+    final dfu = DartNordicDfu(
+      transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.browserId,
+        central: central,
+        pickBootloader: (services) async {
+          picks.add(services);
+          return '${0xC0FFEE000011}';
+        },
+      ),
+      readFile: (_) async => _package(3000),
+      retryDelay: Duration.zero,
+    );
+
+    expect(await startWeb(dfu), _address);
+
+    expect(device.bootloader.installed.single, hasLength(3000));
+    expect(picks, [dfuServices]);
+    expect(central.calls.where((c) => c.startsWith('start')), isEmpty);
+  });
+
+  test('fails at once when the user closes the bootloader picker', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    );
+    var picks = 0;
+    final dfu = DartNordicDfu(
+      transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.browserId,
+        central: central,
+        pickBootloader: (_) async {
+          picks++;
+          return null;
+        },
+      ),
+      readFile: (_) async => _package(3000),
+      retryDelay: Duration.zero,
+    );
+
+    await expectLater(
+      startWeb(dfu),
+      throwsA(isA<PlatformException>().having((e) => e.code, 'code', '4096')),
+    );
+    expect(picks, 1);
   });
 
   test('reports the link dropping', () async {
     final device = SimulatedDfuDevice(address: _address, buttonless: null);
     final central = _SimulatedCentral(FakeDfuTransport([device]));
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: central,
       mtuSettleTime: Duration.zero,
     );

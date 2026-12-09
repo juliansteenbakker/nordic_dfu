@@ -1,14 +1,17 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_ble_central/flutter_ble_central.dart';
 import 'package:nordic_dfu/nordic_dfu.dart';
+import 'package:nordic_dfu_ble_central/nordic_dfu_ble_central.dart';
+import 'package:nordic_dfu_ble_central_example/src/package_url.dart';
 
 void main() => runApp(const MaterialApp(home: DfuPage()));
 
 /// Lists devices advertising the Secure DFU service, or any device, and
-/// updates the one tapped.
+/// updates the one tapped. On the web the user picks devices instead.
 class DfuPage extends StatefulWidget {
   const DfuPage({super.key});
 
@@ -27,12 +30,54 @@ class _DfuPageState extends State<DfuPage> {
   final List<String> _log = [];
 
   @override
+  void initState() {
+    super.initState();
+    NordicDfuBleCentral.transport.pickBootloader = _pickBootloader;
+  }
+
+  @override
   void dispose() {
+    NordicDfuBleCentral.transport.pickBootloader = null;
     if (_scan != null) {
       unawaited(_scan!.cancel());
       unawaited(_central.stop());
     }
     super.dispose();
+  }
+
+  Future<void> _selectDevice() async {
+    final address = await NordicDfuBleCentral.transport.requestDevice(
+      services: _onlyDfu ? dfuServices : const [],
+    );
+    if (address == null || !mounted) return;
+    final device = ScanResult(device: BluetoothDevice(address: address));
+    setState(() => _devices[address] = device);
+  }
+
+  /// On the web, the bootloader of a device without bond sharing comes up
+  /// as a new device the user has to pick, which needs a button press.
+  Future<String?> _pickBootloader(List<String> services) async {
+    if (!mounted) return null;
+    final pick = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text('The device restarted in DFU mode. Select it.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Select'),
+          ),
+        ],
+      ),
+    );
+    if (pick != true) return null;
+    return await NordicDfuBleCentral.transport.requestDevice(
+      services: services,
+    );
   }
 
   Future<void> _startScan() async {
@@ -62,8 +107,8 @@ class _DfuPageState extends State<DfuPage> {
       allowedExtensions: ['zip'],
       dialogTitle: 'Select a DFU package (.zip)',
     );
-    final path = file?.path;
-    if (path == null) return;
+    final path = file == null ? null : await packageUrl(file);
+    if (path == null || !mounted) return;
 
     // The DFU transport scans for the bootloader itself.
     await _stopScan();
@@ -73,7 +118,9 @@ class _DfuPageState extends State<DfuPage> {
       _log.clear();
     });
 
-    void log(String message) => setState(() => _log.insert(0, message));
+    void log(String message) {
+      if (mounted) setState(() => _log.insert(0, message));
+    }
 
     try {
       await NordicDfu().startDfu(
@@ -86,8 +133,9 @@ class _DfuPageState extends State<DfuPage> {
           onDfuProcessStarted: (_) => log('Sending firmware'),
           onFirmwareValidating: (_) => log('Validating'),
           onDeviceDisconnected: (_) => log('Disconnected'),
-          onProgressChanged: (_, percent, speed, avgSpeed, part, parts) =>
-              setState(() => _percent = percent),
+          onProgressChanged: (_, percent, speed, avgSpeed, part, parts) {
+            if (mounted) setState(() => _percent = percent);
+          },
           onDfuCompleted: (_) => log('Completed'),
           onDfuAborted: (_) => log('Aborted'),
           onError: (_, error, type, message) =>
@@ -97,7 +145,7 @@ class _DfuPageState extends State<DfuPage> {
     } on Exception catch (e) {
       log('$e');
     } finally {
-      setState(() => _updating = null);
+      if (mounted) setState(() => _updating = null);
     }
   }
 
@@ -106,7 +154,7 @@ class _DfuPageState extends State<DfuPage> {
     final updating = _updating;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('nordic_dfu on Windows'),
+        title: const Text('nordic_dfu over flutter_ble_central'),
         actions: [
           if (updating != null)
             TextButton(
@@ -123,10 +171,17 @@ class _DfuPageState extends State<DfuPage> {
                 ),
               ],
             ),
-            IconButton(
-              icon: Icon(_scan == null ? Icons.search : Icons.stop),
-              onPressed: _scan == null ? _startScan : _stopScan,
-            ),
+            if (kIsWeb)
+              IconButton(
+                icon: const Icon(Icons.add),
+                tooltip: 'Select device',
+                onPressed: _selectDevice,
+              )
+            else
+              IconButton(
+                icon: Icon(_scan == null ? Icons.search : Icons.stop),
+                onPressed: _scan == null ? _startScan : _stopScan,
+              ),
           ],
         ],
       ),

@@ -166,8 +166,9 @@ jobs:
       - name: Check Code Formatting
         run: dart format --set-exit-if-changed .
 
-  windows_package:
-    name: Windows Package
+  # nordic_dfu over flutter_ble_central, for Windows, Linux and the web.
+  ble_central_package:
+    name: BLE Central Package
     needs: formatting
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -315,3 +316,56 @@ jobs:
       - name: Build Example App
         working-directory: packages/nordic_dfu_ble_central/example
         run: flutter build windows --debug
+
+  build_linux:
+    name: Linux Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Linux Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build linux --debug
+
+  build_web:
+    name: Web Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build web
