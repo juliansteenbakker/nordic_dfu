@@ -166,15 +166,24 @@ jobs:
       - name: Check Code Formatting
         run: dart format --set-exit-if-changed .
 
-  # nordic_dfu over flutter_ble_central, for Windows, Linux and the web.
-  ble_central_package:
-    name: BLE Central Package
+  # nordic_dfu over flutter_ble_central, for Windows, Linux and the web, and
+  # the fake bootloader app.
+  packages:
+    name: ${{ matrix.package }}
     needs: formatting
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: nordic_dfu_ble_central
+            path: packages/nordic_dfu_ble_central
+          - package: fake_bootloader
+            path: tool/fake_bootloader
     defaults:
       run:
-        working-directory: packages/nordic_dfu_ble_central
+        working-directory: ${{ matrix.path }}
 
     steps:
       - name: Checkout Repository
@@ -189,7 +198,7 @@ jobs:
       - name: Install Dependencies
         run: |
           flutter pub get
-          (cd example && flutter pub get)
+          if [ -d example ]; then (cd example && flutter pub get); fi
 
       - name: Lint Code
         run: flutter analyze .
