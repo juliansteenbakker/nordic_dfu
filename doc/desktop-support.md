@@ -202,16 +202,16 @@ writes.
 contains Android and iOS code. `nordic_dfu` deliberately declares no Bluetooth
 permissions, so it cannot depend on `flutter_ble_central`. The Windows
 implementation is therefore a separate, non-endorsed package,
-`packages/nordic_dfu_windows`, which apps add next to `nordic_dfu`. The Dart
+`packages/nordic_dfu_ble_central`, which apps add next to `nordic_dfu`. The Dart
 engine itself has no native side effects and lives in `nordic_dfu`, exposed to
 implementations through `package:nordic_dfu/nordic_dfu_platform_interface.dart`
 and to tests through `package:nordic_dfu/nordic_dfu_testing.dart`.
 
-Releases: `nordic_dfu_windows` is a second release-please component, tagged
-`nordic_dfu_windows-v<version>` and published by `publish-windows.yml`. Its
+Releases: `nordic_dfu_ble_central` is a second release-please component, tagged
+`nordic_dfu_ble_central-v<version>` and published by `publish-ble-central.yml`. Its
 first version has to be published by hand, since pub.dev only allows
 automated publishing for a package that exists; configure trusted publishing
-for it with the tag pattern `nordic_dfu_windows-v{{version}}` afterwards.
+for it with the tag pattern `nordic_dfu_ble_central-v{{version}}` afterwards.
 
 ## Architecture
 

@@ -9,7 +9,7 @@ import 'package:flutter_ble_central/flutter_ble_central.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_dfu/nordic_dfu_platform_interface.dart';
 import 'package:nordic_dfu/nordic_dfu_testing.dart';
-import 'package:nordic_dfu_windows/nordic_dfu_windows.dart';
+import 'package:nordic_dfu_ble_central/nordic_dfu_ble_central.dart';
 
 /// `FlutterBleCentral` as the Windows plugin behaves, over simulated devices:
 /// decimal addresses, connect resolving before the link is up, and a dropped

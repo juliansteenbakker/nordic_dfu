@@ -24,8 +24,8 @@
       ],
       "exclude-paths": ["packages"]
     },
-    "packages/nordic_dfu_windows": {
-      "component": "nordic_dfu_windows",
+    "packages/nordic_dfu_ble_central": {
+      "component": "nordic_dfu_ble_central",
       "include-component-in-tag": true,
       "bump-minor-pre-major": true
     }

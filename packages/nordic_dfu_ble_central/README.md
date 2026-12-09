@@ -1,7 +1,8 @@
-# nordic_dfu_windows
+# nordic_dfu_ble_central
 
-The Windows implementation of [nordic_dfu](https://pub.dev/packages/nordic_dfu). It runs Nordic
-Secure DFU in Dart over [flutter_ble_central](https://pub.dev/packages/flutter_ble_central).
+Runs [nordic_dfu](https://pub.dev/packages/nordic_dfu) where Nordic has no native DFU library,
+currently Windows. It runs Nordic Secure DFU in Dart over
+[flutter_ble_central](https://pub.dev/packages/flutter_ble_central).
 
 ## Usage
 
@@ -10,7 +11,7 @@ Add it next to `nordic_dfu`, then use `NordicDfu` as on the other platforms:
 ```yaml
 dependencies:
   nordic_dfu: ^8.2.0
-  nordic_dfu_windows: ^0.1.0
+  nordic_dfu_ble_central: ^0.1.0
 ```
 
 ```dart
@@ -24,8 +25,8 @@ await NordicDfu().startDfu(
 );
 ```
 
-`nordic_dfu_windows` is not endorsed by `nordic_dfu`, because `flutter_ble_central` also contains
-Android and iOS code and declares Bluetooth permissions, which `nordic_dfu` leaves to your app.
+`nordic_dfu_ble_central` is not endorsed by `nordic_dfu`, because `flutter_ble_central` also
+contains Android and iOS code and declares Bluetooth permissions, which `nordic_dfu` leaves to your app.
 Depending on it brings `flutter_ble_central` into your app on those platforms as well.
 
 ## What works

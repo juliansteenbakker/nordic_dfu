@@ -1,10 +1,10 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(nordic_dfu_windows_example LANGUAGES CXX)
+project(nordic_dfu_ble_central_example LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "nordic_dfu_windows_example")
+set(BINARY_NAME "nordic_dfu_ble_central_example")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.

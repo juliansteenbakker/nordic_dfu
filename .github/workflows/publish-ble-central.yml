@@ -1,10 +1,10 @@
-name: Publish nordic_dfu_windows to pub.dev
+name: Publish nordic_dfu_ble_central to pub.dev
 
-# release-please tags this package's releases as "nordic_dfu_windows-v<version>".
+# release-please tags this package's releases as "nordic_dfu_ble_central-v<version>".
 on:
   push:
     tags:
-      - "nordic_dfu_windows-v[0-9]+.[0-9]+.[0-9]+*"
+      - "nordic_dfu_ble_central-v[0-9]+.[0-9]+.[0-9]+*"
 
 jobs:
   publish:
@@ -15,7 +15,7 @@ jobs:
       id-token: write # Required for pub.dev OIDC authentication.
     defaults:
       run:
-        working-directory: packages/nordic_dfu_windows
+        working-directory: packages/nordic_dfu_ble_central
     steps:
       - uses: actions/checkout@v7
 

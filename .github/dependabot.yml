@@ -92,7 +92,7 @@ updates:
       include: scope
 
   - package-ecosystem: pub
-    directory: /packages/nordic_dfu_windows
+    directory: /packages/nordic_dfu_ble_central
     schedule:
       interval: weekly
     cooldown:
@@ -104,14 +104,14 @@ updates:
       prefix-development: chore
 
   - package-ecosystem: pub
-    directory: /packages/nordic_dfu_windows/example
+    directory: /packages/nordic_dfu_ble_central/example
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     ignore:
       - dependency-name: nordic_dfu
-      - dependency-name: nordic_dfu_windows
+      - dependency-name: nordic_dfu_ble_central
     groups:
       windows-example-dart:
         patterns:

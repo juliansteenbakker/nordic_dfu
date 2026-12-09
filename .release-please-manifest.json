@@ -1,4 +1,4 @@
 {
   ".": "8.1.0",
-  "packages/nordic_dfu_windows": "0.0.0"
+  "packages/nordic_dfu_ble_central": "0.0.0"
 }

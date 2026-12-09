@@ -173,7 +173,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: packages/nordic_dfu_windows
+        working-directory: packages/nordic_dfu_ble_central
 
     steps:
       - name: Checkout Repository
@@ -304,9 +304,9 @@ jobs:
           cache: true
 
       - name: Install Example Dependencies
-        working-directory: packages/nordic_dfu_windows/example
+        working-directory: packages/nordic_dfu_ble_central/example
         run: flutter pub get
 
       - name: Build Example App
-        working-directory: packages/nordic_dfu_windows/example
+        working-directory: packages/nordic_dfu_ble_central/example
         run: flutter build windows --debug
