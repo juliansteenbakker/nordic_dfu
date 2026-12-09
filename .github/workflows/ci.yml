@@ -167,7 +167,7 @@ jobs:
         run: dart format --set-exit-if-changed .
 
   # The platform packages that run DFU in Dart. The Linux tests talk to a mock
-  # BlueZ over D-Bus, which only works on Linux.
+  # BlueZ over D-Bus, which only works on Linux; the web tests run in Chrome.
   packages:
     name: ${{ matrix.package }}
     needs: formatting
@@ -176,7 +176,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [nordic_dfu_windows, nordic_dfu_linux]
+        include:
+          - package: nordic_dfu_windows
+            test: flutter test
+          - package: nordic_dfu_linux
+            test: flutter test
+          - package: nordic_dfu_web
+            test: flutter test --platform chrome
     defaults:
       run:
         working-directory: packages/${{ matrix.package }}
@@ -200,7 +206,7 @@ jobs:
         run: flutter analyze .
 
       - name: Run Tests
-        run: flutter test
+        run: ${{ matrix.test }}
 
   # The jobs below build the example app on every platform the plugin
   # supports. `flutter analyze` never compiles the Kotlin or Swift sources, so
@@ -345,3 +351,27 @@ jobs:
       - name: Build Example App
         working-directory: packages/nordic_dfu_linux/example
         run: flutter build linux --debug
+
+  build_web:
+    name: Web Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_web/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_web/example
+        run: flutter build web
