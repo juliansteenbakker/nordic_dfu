@@ -63,7 +63,11 @@ class DfuPackage {
     Uint8List? read(String name) {
       final file = archive.findFile(name);
       if (file == null) return null;
-      return Uint8List.fromList(file.content as List<int>);
+      try {
+        return Uint8List.fromList(file.content as List<int>);
+      } on Object catch (e) {
+        throw DfuException(DfuErrors.fileInvalid, 'Cannot read $name: $e');
+      }
     }
 
     final manifestBytes = read('manifest.json');
@@ -100,10 +104,12 @@ class DfuPackage {
     for (final type in DfuImageType.values) {
       final entry = manifest[type.manifestKey];
       if (entry == null) continue;
-      if (entry is! Map<String, dynamic> || entry['bin_file'] is! String) {
+      if (entry is! Map<String, dynamic> ||
+          entry['bin_file'] is! String ||
+          entry['dat_file'] is! String?) {
         throw DfuException(
           DfuErrors.fileInvalid,
-          'The ${type.manifestKey} entry has no bin_file',
+          'The ${type.manifestKey} entry has no valid bin_file and dat_file',
         );
       }
       final binName = entry['bin_file'] as String;

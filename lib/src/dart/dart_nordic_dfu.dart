@@ -75,7 +75,8 @@ class DartNordicDfu extends NordicDfuPlatform {
       );
     }
 
-    return await startDfuWithData(
+    // Not `return await`: older and newer lint sets disagree on it.
+    final result = await startDfuWithData(
       address: address,
       data: bytes,
       numberOfPackets: numberOfPackets,
@@ -83,6 +84,7 @@ class DartNordicDfu extends NordicDfuPlatform {
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
       dartParameters: dartParameters,
     );
+    return result;
   }
 
   /// Starts DFU of the device at [address] with the DFU zip in [data].

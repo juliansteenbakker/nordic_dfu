@@ -188,6 +188,28 @@ void main() {
     await start();
 
     expect(device.bootloader.installed, [application.firmware]);
+    final parts = events
+        .where((e) => e.name == 'onProgressChanged')
+        .map((e) => '${e.values!['currentPart']}/${e.values!['partsTotal']}')
+        .toSet();
+    expect(parts, {'1/1'});
+  });
+
+  test('keeps the bootloader address between images it does not see', () async {
+    // Longer than the scan, so the bootloader is never seen after a reset.
+    final device = SimulatedDfuDevice(address: _address)
+      ..rebootDelay = const Duration(milliseconds: 800);
+    setUpDevices([device]);
+    final system = testImage(DfuImageType.softdeviceBootloader, 9000, seed: 2);
+    final application = testImage(DfuImageType.application, 5000, seed: 3);
+    files['fw.zip'] = zipPackage([system, application]);
+
+    await start();
+
+    expect(device.bootloader.installed, [
+      system.firmware,
+      application.firmware,
+    ]);
   });
 
   test('resumes within an object when its last packet is lost', () async {

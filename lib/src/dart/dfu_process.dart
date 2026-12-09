@@ -65,9 +65,11 @@ class DfuProcess {
 
   String _target;
   int _image = 0;
+  int _skipped = 0;
   bool _started = false;
   bool _aborted = false;
   DfuConnection? _connection;
+  Completer<DfuScanResult?>? _scan;
 
   // Progress of the current image.
   int _partSize = 1;
@@ -110,6 +112,8 @@ class DfuProcess {
   /// resumes where this one stopped.
   void abort() {
     _aborted = true;
+    final scan = _scan;
+    if (scan != null && !scan.isCompleted) scan.complete(null);
     unawaited(_connection?.disconnect().catchError((_) {}));
   }
 
@@ -150,6 +154,7 @@ class DfuProcess {
           previous: _target,
           name: null,
           newAddressExpected: true,
+          fromBootloader: true,
         );
         continue;
       }
@@ -266,6 +271,7 @@ class DfuProcess {
           }
           log?.call('${image.type.manifestKey} rejected (${e.message}), '
               'sending the application only');
+          _skipped += application - _image;
           _image = application;
           continue;
         }
@@ -301,6 +307,7 @@ class DfuProcess {
     required String previous,
     required String? name,
     required bool newAddressExpected,
+    bool fromBootloader = false,
   }) async {
     if (parameters.rebootTime > Duration.zero) {
       await Future<void>.delayed(parameters.rebootTime);
@@ -310,8 +317,10 @@ class DfuProcess {
     final incremented = transport.bootloaderAddress(previous);
     String key(String address) =>
         transport.normalizeAddress(address).toUpperCase();
+    // After a buttonless jump the application's address may still show up
+    // in the scan, so it only counts when there is nothing else to match.
     final addresses = {
-      key(previous),
+      if (fromBootloader || incremented == null) key(previous),
       if (incremented != null) key(incremented),
     };
     log?.call('Scanning for the bootloader');
@@ -328,12 +337,14 @@ class DfuProcess {
       return found.address;
     }
     // As on Android: the bootloader may simply not have been seen yet.
-    log?.call('Bootloader not found, trying ${incremented ?? previous}');
-    return incremented ?? previous;
+    // Between images it most likely kept its address.
+    final fallback = fromBootloader ? previous : incremented ?? previous;
+    log?.call('Bootloader not found, trying $fallback');
+    return fallback;
   }
 
   Future<DfuScanResult?> _scanFor(bool Function(DfuScanResult) matches) async {
-    final completer = Completer<DfuScanResult?>();
+    final completer = _scan = Completer<DfuScanResult?>();
     final subscription =
         transport.scan(serviceUuids: const [DfuUuids.secureService]).listen(
       (result) {
@@ -353,6 +364,7 @@ class DfuProcess {
       return await completer.future
           .timeout(parameters.scanTimeout, onTimeout: () => null);
     } finally {
+      _scan = null;
       await subscription.cancel();
     }
   }
@@ -386,8 +398,8 @@ class DfuProcess {
       'percent': percent,
       'speed': speed,
       'avgSpeed': avgSpeed,
-      'currentPart': _image + 1,
-      'partsTotal': package.images.length,
+      'currentPart': _image - _skipped + 1,
+      'partsTotal': package.images.length - _skipped,
     });
   }
 }

@@ -85,6 +85,19 @@ void main() {
         ),
         throwsA(dfuError(DfuErrors.fileInvalid)),
       );
+      expect(
+        () => DfuPackage.fromZip(
+          zipPackage(
+            [testImage(DfuImageType.application, 100)],
+            manifest: {
+              'manifest': {
+                'application': {'bin_file': 'application.bin', 'dat_file': 1},
+              },
+            },
+          ),
+        ),
+        throwsA(dfuError(DfuErrors.fileInvalid)),
+      );
     });
 
     test('points MCUboot packages to SMP', () {

@@ -169,7 +169,9 @@ class SecureDfu {
     required void Function(int bytesSent) onProgress,
     void Function()? onValidating,
   }) async {
-    if (packetsBeforeReceipt > 0) await _setReceipts(packetsBeforeReceipt);
+    // Also when 0: a resumed init packet skips the request that turns
+    // receipts off, and the bootloader may keep an earlier attempt's value.
+    await _setReceipts(packetsBeforeReceipt);
 
     final (:maxSize, :offset, :crc) = await _select(_objectData);
     log?.call('Data object info: max size $maxSize, offset $offset');
@@ -303,8 +305,19 @@ class SecureDfu {
       }
     } on DfuDisconnectedException {
       if (!last) rethrow;
+    } on DfuException {
+      rethrow;
+    } on DfuAbortedException {
+      rethrow;
+    } on Object {
+      // Some platforms fail the write instead of reporting the reset.
+      if (!last || !await _linkDropped()) rethrow;
     }
   }
+
+  Future<bool> _linkDropped() => connection.disconnected
+      .then((_) => true)
+      .timeout(const Duration(seconds: 1), onTimeout: () => false);
 
   Future<void> _setReceipts(int packets) async {
     await _request([_opSetPrn, packets & 0xFF, packets >> 8 & 0xFF]);
@@ -322,6 +335,8 @@ class SecureDfu {
   }
 
   Future<({int offset, int crc})> _checksum() async {
+    // A receipt nobody waited for looks the same as the answer.
+    _responses.clear();
     final r = await _request([_opChecksum]);
     return _parseChecksum(r);
   }
@@ -369,6 +384,8 @@ class SecureDfu {
       return receipt.offset == offset;
     } on TimeoutException {
       log?.call('Packet receipt notification not received');
+      // Let a late receipt arrive, so it is not taken for the checksum.
+      await Future<void>.delayed(_receiptTimeout);
       return false;
     }
   }
