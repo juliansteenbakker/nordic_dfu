@@ -310,20 +310,28 @@ class LegacyDfu {
       sent = end;
       packets++;
       if (prn > 0 && packets % prn == 0 && sent < firmware.length) {
-        await _awaitReceipt();
+        await _awaitReceipt(sent);
       }
       onProgress(sent);
     }
   }
 
-  Future<void> _awaitReceipt() async {
+  Future<void> _awaitReceipt(int sent) async {
     final Uint8List value;
     try {
       value = await _responses.next(_receiptTimeout);
     } on TimeoutException {
       throw const DfuDisconnectedException('No packet receipt notification');
     }
-    if (value.isNotEmpty && value[0] == _opReceipt) return;
+    if (value.isNotEmpty && value[0] == _opReceipt) {
+      // Legacy DFU cannot resume, so lost bytes mean starting over; finding
+      // out now saves waiting for the end of the image.
+      if (value.length >= 5 &&
+          ByteData.sublistView(value).getUint32(1, Endian.little) != sent) {
+        throw const DfuDisconnectedException('Packets were lost');
+      }
+      return;
+    }
     // A response here means the bootloader gave up on the transfer.
     _check(
         _parse(value, _opReceiveImage),

@@ -69,6 +69,7 @@ class DfuProcess {
   int _skipped = 0;
   bool _started = false;
   bool _aborted = false;
+  bool _legacyJumped = false;
   DfuConnection? _connection;
   Completer<DfuScanResult?>? _scan;
 
@@ -84,6 +85,7 @@ class DfuProcess {
   /// [DfuAbortedException] when [abort] was called.
   Future<void> run() async {
     var retries = 0;
+    var restarts = 0;
     while (true) {
       try {
         await _runOnce();
@@ -92,6 +94,14 @@ class DfuProcess {
         final error = await _translate(e);
         if (error is DfuAbortedException) throw error;
         await _connection?.disconnect().catchError((_) {});
+        // A planned restart is not a lost connection, but is limited too.
+        if (error is LegacyDfuRestartException && restarts < 3) {
+          restarts++;
+          log?.call('Restarting the transfer');
+          await Future<void>.delayed(retryDelay);
+          if (_aborted) throw const DfuAbortedException();
+          continue;
+        }
         if (error is DfuDisconnectedException &&
             retries < parameters.numberOfRetries) {
           retries++;
@@ -109,8 +119,9 @@ class DfuProcess {
 
   /// Stops the update; [run] then throws [DfuAbortedException].
   ///
-  /// A bootloader that was interrupted stays in DFU mode, and a new update
-  /// resumes where this one stopped.
+  /// A Secure DFU bootloader that was interrupted stays in DFU mode, and a
+  /// new update resumes where this one stopped. A Legacy DFU bootloader is
+  /// reset and starts over.
   void abort() {
     _aborted = true;
     final scan = _scan;
@@ -155,7 +166,7 @@ class DfuProcess {
           previous: _target,
           name: null,
           newAddressExpected: true,
-          fromBootloader: true,
+          mayKeepAddress: true,
         );
         continue;
       }
@@ -192,10 +203,20 @@ class DfuProcess {
         final scan =
             version == 0 || parameters.forceScanningForNewAddressInLegacyDfu;
         if (isLegacyApplication(connection, version)) {
+          if (_legacyJumped) {
+            await connection.disconnect();
+            throw const DfuException(
+              DfuErrors.deviceDisconnected,
+              'The device did not switch to its bootloader',
+              type: DfuErrorType.communicationState,
+            );
+          }
+          _legacyJumped = true;
           emit('onEnablingDfuMode');
           await enterLegacyBootloader(connection, log: log);
           await _awaitDisconnection(connection);
         } else {
+          _legacyJumped = false;
           await _sendLegacyImage(connection, version);
           if (_image == package.images.length) return;
         }
@@ -203,6 +224,9 @@ class DfuProcess {
           previous: _target,
           name: null,
           newAddressExpected: scan,
+          // SDK 6 bootloaders may or may not move; without a sighting the
+          // address most likely stayed, as Android assumes.
+          mayKeepAddress: true,
           service: DfuUuids.legacyService,
         );
         continue;
@@ -365,7 +389,7 @@ class DfuProcess {
     required String previous,
     required String? name,
     required bool newAddressExpected,
-    bool fromBootloader = false,
+    bool mayKeepAddress = false,
     String service = DfuUuids.secureService,
   }) async {
     if (parameters.rebootTime > Duration.zero) {
@@ -379,7 +403,7 @@ class DfuProcess {
     // After a buttonless jump the application's address may still show up
     // in the scan, so it only counts when there is nothing else to match.
     final addresses = {
-      if (fromBootloader || incremented == null) key(previous),
+      if (mayKeepAddress || incremented == null) key(previous),
       if (incremented != null) key(incremented),
     };
     log?.call('Scanning for the bootloader');
@@ -398,7 +422,7 @@ class DfuProcess {
     }
     // As on Android: the bootloader may simply not have been seen yet.
     // Between images it most likely kept its address.
-    final fallback = fromBootloader ? previous : incremented ?? previous;
+    final fallback = mayKeepAddress ? previous : incremented ?? previous;
     log?.call('Bootloader not found, trying $fallback');
     return fallback;
   }

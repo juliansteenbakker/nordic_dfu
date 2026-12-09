@@ -73,6 +73,10 @@ class SimulatedDfuDevice {
   bool Function(Uint8List init) bootsApplication =
       (init) => init.length > 4 && init[4] == DfuImageType.application.index;
 
+  /// Whether the Legacy DFU application ignores the request to restart into
+  /// its bootloader.
+  bool ignoresLegacyJump = false;
+
   /// Delay before the device advertises again after a reset.
   Duration rebootDelay = const Duration(milliseconds: 20);
 
@@ -287,6 +291,7 @@ class _FakeConnection extends DfuConnection {
     if (!_device.inBootloader) {
       // The application's only command: restart into the bootloader.
       if (uuid == DfuUuids.legacyControlPoint &&
+          !_device.ignoresLegacyJump &&
           value.length == 2 &&
           value[0] == 0x01 &&
           value[1] == 0x04) {

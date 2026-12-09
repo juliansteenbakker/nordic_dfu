@@ -193,6 +193,55 @@ void main() {
     expect(device.connectionCount, 2);
   });
 
+  test('restarts a bootloader left mid-transfer without using a retry',
+      () async {
+    final legacy = LegacyDfuBootloader()..inProgress = true;
+    setUpDevices([bootloader(legacy)]);
+    final image = testImage(DfuImageType.application, 2000);
+    files['fw.zip'] = zipPackage([image]);
+
+    await start(
+      parameters: const DartParameters(
+        connectionTimeout: Duration(seconds: 1),
+        scanTimeout: Duration(milliseconds: 500),
+        numberOfRetries: 0,
+      ),
+    );
+
+    expect(legacy.installed.single.firmware, image.firmware);
+  });
+
+  test(
+    'starts over as soon as a receipt shows lost packets',
+    () async {
+      final legacy = LegacyDfuBootloader();
+      final device = bootloader(legacy);
+      var packets = 0;
+      device.dropPacket = (_, __) => ++packets == 25;
+      setUpDevices([device]);
+      final image = testImage(DfuImageType.application, 4000);
+      files['fw.zip'] = zipPackage([image]);
+
+      await start(numberOfPackets: 10);
+
+      expect(legacy.installed.single.firmware, image.firmware);
+    },
+    timeout: const Timeout(Duration(seconds: 10)),
+  );
+
+  test('fails when the application does not switch to its bootloader',
+      () async {
+    final device = SimulatedDfuDevice(
+      address: _address,
+      legacyBootloader: LegacyDfuBootloader(),
+    )..ignoresLegacyJump = true;
+    setUpDevices([device]);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 500)]);
+
+    await expectLater(start(), failsWith(DfuErrors.deviceDisconnected));
+    expect(device.connectionCount, 2);
+  });
+
   test('starts over after losing the link mid-transfer', () async {
     final legacy = LegacyDfuBootloader();
     final device = bootloader(legacy);
