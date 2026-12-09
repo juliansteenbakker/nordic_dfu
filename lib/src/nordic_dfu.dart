@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:nordic_dfu/src/dfu_event_handler.dart';
+import 'package:nordic_dfu/src/nordic_dfu_platform.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
 import 'package:nordic_dfu/src/parameters/darwin_parameters.dart';
 
@@ -17,59 +15,25 @@ class NordicDfu {
 
   static final NordicDfu _singleton = NordicDfu._internal();
 
-  static const String _methodChannelName = 'dev.steenbakker.nordic_dfu/method';
-  static const String _eventChannelName = 'dev.steenbakker.nordic_dfu/event';
-
-  static const MethodChannel _methodChannel = MethodChannel(_methodChannelName);
-  static const EventChannel _eventChannel = EventChannel(_eventChannelName);
-
-  StreamSubscription<void>? _events;
+  StreamSubscription<DfuPlatformEvent>? _events;
   final Map<String, DfuEventHandler> _eventHandlerMap = {};
 
   void _ensureEventStreamSetup() {
     if (_events != null) return;
 
-    _events = _eventChannel.receiveBroadcastStream().listen(
-          _onEvent,
-          onError: _onError,
-        );
+    _events = NordicDfuPlatform.instance.events.listen(
+      _onEvent,
+      onError: _onError,
+    );
   }
 
-  void _onEvent(dynamic data) {
-    if (data is! Map) {
-      debugPrint('Return value is not a map but ${data.runtimeType} $data');
-      return;
-    }
-
-    final events = Map<String, dynamic>.from(data);
-    for (final entry in events.entries) {
-      _handleSingleEvent(entry.key, entry.value);
-    }
+  void _onEvent(DfuPlatformEvent event) {
+    final handler = _eventHandlerMap[event.address];
+    handler?.dispatchEvent(event.name, event.values, event.address);
   }
 
   void _onError(dynamic error) {
     debugPrint('Error in event stream: $error');
-  }
-
-  void _handleSingleEvent(String key, dynamic value) {
-    if (value == null) {
-      debugPrint('Value is null for key: $key');
-      return;
-    }
-
-    final String address;
-    final Map<String, dynamic>? values;
-
-    if (value is Map) {
-      address = value['deviceAddress'] as String;
-      values = Map<String, dynamic>.from(value);
-    } else {
-      address = value as String;
-      values = null;
-    }
-
-    final handler = _eventHandlerMap[address];
-    handler?.dispatchEvent(key, values, address);
   }
 
   /// Starts the DFU process.
@@ -102,33 +66,23 @@ class NordicDfu {
 
     _ensureEventStreamSetup();
 
-    return _methodChannel.invokeMethod('startDfu', {
-      'address': address,
-      'filePath': filePath,
-      'name': name,
-      'fileInAsset': fileInAsset,
-      'forceDfu': forceDfu,
-      'numberOfPackets': numberOfPackets,
-      'enableUnsafeExperimentalButtonlessServiceInSecureDfu':
+    return NordicDfuPlatform.instance.startDfu(
+      address: address,
+      filePath: filePath,
+      name: name,
+      fileInAsset: fileInAsset,
+      forceDfu: forceDfu,
+      numberOfPackets: numberOfPackets,
+      enableUnsafeExperimentalButtonlessServiceInSecureDfu:
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
-      ...androidParameters.toJson(),
-      ...darwinParameters.toJson(),
-    });
+      androidParameters: androidParameters,
+      darwinParameters: darwinParameters,
+    );
   }
 
   /// Aborts the DFU process.
-  Future<String?> abortDfu({String? address}) {
-    if (address != null && Platform.isAndroid) {
-      debugPrint(
-        '[NordicDfu:abortDfu] Warning: aborting all DFU processes on Android',
-      );
-    }
-
-    return _methodChannel.invokeMethod(
-      'abortDfu',
-      address != null ? {'address': address} : <String, dynamic>{},
-    );
-  }
+  Future<String?> abortDfu({String? address}) =>
+      NordicDfuPlatform.instance.abortDfu(address: address);
 
   /// Disposes of the event stream subscription.
   Future<void> dispose() async {
