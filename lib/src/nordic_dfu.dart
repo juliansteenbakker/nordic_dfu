@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nordic_dfu/src/dfu_event_handler.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
