@@ -11,9 +11,9 @@ Working notes on adding Windows (then Linux and web) to `nordic_dfu`. Started
 | 2. Pure-Dart DFU engine: package parsing + Secure DFU, fake bootloader tests | done, branch `feat/dart-dfu-engine` |
 | 3. Buttonless (with/without bonds), multi-image packages | done, branch `feat/dart-dfu-engine` |
 | 4. `flutter_ble_central` transport adapter, Windows hardware tests | adapter done, branch `feat/windows`; hardware tests open |
-| 5. `flutter_ble_central` gaps (MTU event, bond state, connection priority) | not started |
+| 5. `flutter_ble_central` gaps (MTU event, bond state, connection priority) | done in `flutter_ble_central`, branch `feat/windows-dfu-support`; `requestMtu` waits for the negotiation instead of adding an MTU event; needs a Windows build to verify |
 | 6. Linux, then web | not started |
-| 7. Legacy DFU (only if SDK 11 or older bootloaders need it) | not started |
+| 7. Legacy DFU (only if SDK 11 or older bootloaders need it) | done, branch `feat/legacy-dfu` |
 | Optional: fake bootloader on `flutter_ble_peripheral` for fault injection | not started |
 
 ## Conclusion
@@ -223,7 +223,7 @@ nordic_dfu (public API, unchanged)
           ├─ DfuPackage          zip + manifest.json, multi-image
           ├─ SecureDfu           objects, CRC, PRN, resume, retries
           ├─ Buttonless          with/without bonds, address+1 or name
-          ├─ LegacyDfu           later, only if needed
+          ├─ LegacyDfu           SDK 11 and older
           └─ DfuTransport        connect, discover, write, notify, MTU
                └─ FlutterBleCentralTransport (default)
 ```

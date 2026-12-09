@@ -172,11 +172,10 @@ declares Bluetooth permissions, which `nordic_dfu` leaves to your app. Adding
   `AA:BB:CC:DD:EE:FF`.
 - Tune the update with `startDfu(dartParameters: DartParameters(...))`; `androidParameters` and
   `darwinParameters` do not apply.
-- Supported: Secure DFU (SDK 12 and later), buttonless DFU with and without bond sharing, the
-  experimental buttonless service of SDK 12 (with
+- Supported: Secure DFU (SDK 12 and later) and Legacy DFU (SDK 11 and older), buttonless DFU
+  with and without bond sharing, the experimental buttonless service of SDK 12 (with
   `enableUnsafeExperimentalButtonlessServiceInSecureDfu`), packages with a SoftDevice and
-  bootloader, and resuming an interrupted update.
-- Not supported yet: Legacy DFU (SDK 11 and older).
+  bootloader, and resuming an interrupted Secure DFU update.
 - Buttonless DFU with bond sharing needs the device to be paired in Windows before the update.
 - Windows negotiates the MTU itself and does not let apps pick the connection interval, so updates
   are slower than on Android.
