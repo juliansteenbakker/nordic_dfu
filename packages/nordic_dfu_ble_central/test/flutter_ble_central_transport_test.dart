@@ -139,6 +139,20 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
   }
 
   @override
+  Future<Uint8List> readCharacteristic({
+    required String address,
+    required String serviceUuid,
+    required String characteristicUuid,
+  }) async {
+    try {
+      return await _connection(address)
+          .read((service: serviceUuid, characteristic: characteristicUuid));
+    } on Object catch (e) {
+      throw PlatformException(code: 'READ_ERROR', message: '$e');
+    }
+  }
+
+  @override
   Future<void> writeCharacteristic({
     required String address,
     required String serviceUuid,
