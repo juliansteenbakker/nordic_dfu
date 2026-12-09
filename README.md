@@ -6,8 +6,9 @@
 Fork from [flutter_nordic_dfu](https://pub.dev/packages/flutter_nordic_dfu) and updated with latest dependencies, now with macOS support from version 6.0.0.
 
 This library allows you to do a Device Firmware Update (DFU) of your nrf51 or
-nrf52 chip from Nordic Semiconductor. It works for Android, iOS and macOS, and for Windows and
-Linux with [nordic_dfu_windows](#windows) and [nordic_dfu_linux](#linux).
+nrf52 chip from Nordic Semiconductor. It works for Android, iOS and macOS, and for Windows,
+Linux and the web with [nordic_dfu_windows](#windows), [nordic_dfu_linux](#linux) and
+[nordic_dfu_web](#web).
 
 This is the implementation of the reference "[react-native-nordic-dfu](https://github.com/Pilloxa/react-native-nordic-dfu)"
 
@@ -193,6 +194,19 @@ dependencies:
 
 It needs BlueZ 5.50 or later and a user with access to it on the system bus. It supports what
 the Windows implementation supports; tune it with `dartParameters` as well.
+
+## Web
+
+[nordic_dfu_web](packages/nordic_dfu_web) runs the same Dart implementation over Web Bluetooth,
+in Chrome and Edge. Browsers only let a page use a device the user picked, so pass `startDfu` the
+id from `NordicDfuWeb.transport.requestDevice()` and the firmware as a URL. After buttonless DFU
+without bond sharing the user picks the bootloader too; see the package's README.
+
+```yaml
+dependencies:
+  nordic_dfu: ^8.2.0
+  nordic_dfu_web: ^0.1.0
+```
 
 ## Parallel DFU
 
