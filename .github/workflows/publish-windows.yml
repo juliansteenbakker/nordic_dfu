@@ -26,10 +26,10 @@ jobs:
       - uses: dart-lang/setup-dart@v1
 
       # The root .pubignore keeps packages/ out of nordic_dfu, but pub applies
-      # it here too. The override points nordic_dfu at this repository, which
+      # it here too. The overrides point nordic_dfu at this repository, which
       # a published package must not do.
       - name: Prepare Package
-        run: rm ../../.pubignore pubspec_overrides.yaml
+        run: rm ../../.pubignore pubspec_overrides.yaml example/pubspec_overrides.yaml
 
       # A release of both packages tags them together, and the nordic_dfu
       # version this package needs may not be on pub.dev yet.

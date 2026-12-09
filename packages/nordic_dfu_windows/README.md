@@ -45,3 +45,5 @@ Legacy DFU (SDK 11 and older) is not supported yet.
   updates are slower than on Android.
 - The update scans for the bootloader with `flutter_ble_central`. Don't scan with it yourself
   while an update runs.
+- The update takes over the device's connection: a `flutter_ble_central` connection your app
+  holds to it is closed when the update starts.
