@@ -6,8 +6,8 @@
 Fork from [flutter_nordic_dfu](https://pub.dev/packages/flutter_nordic_dfu) and updated with latest dependencies, now with macOS support from version 6.0.0.
 
 This library allows you to do a Device Firmware Update (DFU) of your nrf51 or
-nrf52 chip from Nordic Semiconductor. It works for Android, iOS and macOS, and for Windows
-with [nordic_dfu_windows](#windows).
+nrf52 chip from Nordic Semiconductor. It works for Android, iOS and macOS, and for Windows and
+Linux with [nordic_dfu_windows](#windows) and [nordic_dfu_linux](#linux).
 
 This is the implementation of the reference "[react-native-nordic-dfu](https://github.com/Pilloxa/react-native-nordic-dfu)"
 
@@ -154,7 +154,7 @@ scanning stops working after upgrading. Apps that were fighting the old declarat
 ## Windows
 
 Windows has no native DFU library from Nordic, so
-[nordic_dfu_windows](packages/nordic_dfu_windows) runs Secure DFU in Dart over
+[nordic_dfu_windows](packages/nordic_dfu_windows) runs Nordic DFU in Dart over
 [flutter_ble_central](https://pub.dev/packages/flutter_ble_central). Add it next to `nordic_dfu`
 and call `NordicDfu` as on the other platforms:
 
@@ -179,6 +179,20 @@ brings `flutter_ble_central` into your app on those platforms as well.
 - Buttonless DFU with bond sharing needs the device to be paired in Windows before the update.
 - Windows negotiates the MTU itself and does not let apps pick the connection interval, so updates
   are slower than on Android.
+
+## Linux
+
+[nordic_dfu_linux](packages/nordic_dfu_linux) runs the same Dart implementation as Windows over
+BlueZ. Add it next to `nordic_dfu`:
+
+```yaml
+dependencies:
+  nordic_dfu: ^8.2.0
+  nordic_dfu_linux: ^0.1.0
+```
+
+It needs BlueZ 5.50 or later and a user with access to it on the system bus. It supports what
+the Windows implementation supports; tune it with `dartParameters` as well.
 
 ## Parallel DFU
 

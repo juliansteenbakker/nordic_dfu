@@ -1,0 +1,29 @@
+name: nordic_dfu_linux
+description: Linux implementation of nordic_dfu. Runs Nordic DFU in Dart over BlueZ.
+version: 0.0.0
+homepage: https://github.com/juliansteenbakker/nordic_dfu
+repository: https://github.com/juliansteenbakker/nordic_dfu/tree/master/packages/nordic_dfu_linux
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  bluez: ^0.9.0
+  dbus: ^0.8.0
+  flutter:
+    sdk: flutter
+  nordic_dfu: ^8.2.0
+
+dev_dependencies:
+  archive: ^4.0.0
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ">=10.0.0 <12.0.0"
+
+flutter:
+  plugin:
+    implements: nordic_dfu
+    platforms:
+      linux:
+        dartPluginClass: NordicDfuLinux

@@ -1,0 +1,5 @@
+# Develops against the nordic_dfu in this repository; consumers of the
+# published package resolve it from pub.dev.
+dependency_overrides:
+  nordic_dfu:
+    path: ../..

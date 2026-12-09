@@ -1,0 +1,21 @@
+name: nordic_dfu_linux_example
+description: Demonstrates nordic_dfu on Linux.
+publish_to: 'none'
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  file_picker: ^13.1.0
+  flutter:
+    sdk: flutter
+  nordic_dfu: ^8.2.0
+  nordic_dfu_linux:
+    path: ../
+
+dev_dependencies:
+  very_good_analysis: ">=10.0.0 <12.0.0"
+
+flutter:
+  uses-material-design: true
