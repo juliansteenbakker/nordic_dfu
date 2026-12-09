@@ -33,6 +33,11 @@
       "component": "nordic_dfu_linux",
       "include-component-in-tag": true,
       "bump-minor-pre-major": true
+    },
+    "packages/nordic_dfu_web": {
+      "component": "nordic_dfu_web",
+      "include-component-in-tag": true,
+      "bump-minor-pre-major": true
     }
   }
 }
