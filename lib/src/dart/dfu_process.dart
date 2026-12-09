@@ -6,6 +6,7 @@ import 'package:nordic_dfu/src/dart/dfu_exception.dart';
 import 'package:nordic_dfu/src/dart/dfu_package.dart';
 import 'package:nordic_dfu/src/dart/dfu_transport.dart';
 import 'package:nordic_dfu/src/dart/dfu_uuids.dart';
+import 'package:nordic_dfu/src/dart/legacy_dfu.dart';
 import 'package:nordic_dfu/src/dart/secure_dfu.dart';
 import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
 
@@ -179,14 +180,30 @@ class DfuProcess {
         continue;
       }
 
-      await connection.disconnect();
-      if (connection.services.containsKey(DfuUuids.legacyService)) {
-        throw const DfuException(
-          DfuErrors.serviceNotFound,
-          'The device uses Legacy DFU, which is not supported on this '
-          'platform yet',
+      if (connection.has(LegacyDfuCharacteristics.controlPoint)) {
+        final version = await readLegacyDfuVersion(connection);
+        // A bootloader from SDK 6.1 may advertise at an incremented address,
+        // and has no version to tell it apart.
+        final scan =
+            version == 0 || parameters.forceScanningForNewAddressInLegacyDfu;
+        if (isLegacyApplication(connection, version)) {
+          emit('onEnablingDfuMode');
+          await enterLegacyBootloader(connection, log: log);
+          await _awaitDisconnection(connection);
+        } else {
+          await _sendLegacyImage(connection, version);
+          if (_image == package.images.length) return;
+        }
+        _target = await _findBootloader(
+          previous: _target,
+          name: null,
+          newAddressExpected: scan,
+          service: DfuUuids.legacyService,
         );
+        continue;
       }
+
+      await connection.disconnect();
       throw const DfuException(
         DfuErrors.serviceNotFound,
         'The device has no DFU service',
@@ -291,6 +308,47 @@ class DfuProcess {
     }
   }
 
+  Future<void> _sendLegacyImage(DfuConnection connection, int version) async {
+    if (!LegacyDfu.isSupported(connection)) {
+      await connection.disconnect();
+      throw const DfuException(
+        DfuErrors.serviceNotFound,
+        'The Legacy DFU service has no Packet characteristic',
+      );
+    }
+    if (!_started) {
+      _started = true;
+      emit('onDfuProcessStarting');
+    }
+
+    final dfu = LegacyDfu(
+      connection,
+      version: version,
+      packetsBeforeReceipt: _packetsBeforeReceipt,
+      isAborted: () => _aborted,
+      log: log,
+    );
+    await dfu.open();
+    try {
+      final image = package.images[_image];
+      _startProgress(image.firmware.length);
+      await dfu.send(
+        image,
+        onStarted: () => emit('onDfuProcessStarted'),
+        onProgress: _progress,
+        onValidating: () => emit('onFirmwareValidating'),
+      );
+      _image++;
+    } finally {
+      await dfu.close();
+    }
+
+    if (_image == package.images.length) {
+      emit('onDeviceDisconnecting');
+      emit('onDeviceDisconnected');
+    }
+  }
+
   Future<void> _awaitDisconnection(DfuConnection connection) =>
       connection.disconnected.timeout(
         const Duration(seconds: 5),
@@ -301,6 +359,7 @@ class DfuProcess {
     required String previous,
     required String? name,
     required bool newAddressExpected,
+    String service = DfuUuids.secureService,
   }) async {
     if (parameters.rebootTime > Duration.zero) {
       await Future<void>.delayed(parameters.rebootTime);
@@ -317,6 +376,7 @@ class DfuProcess {
     log?.call('Scanning for the bootloader');
 
     final found = await _scanFor(
+      service,
       (r) =>
           addresses.contains(key(r.address)) ||
           (name != null && r.name == name),
@@ -332,10 +392,12 @@ class DfuProcess {
     return incremented ?? previous;
   }
 
-  Future<DfuScanResult?> _scanFor(bool Function(DfuScanResult) matches) async {
+  Future<DfuScanResult?> _scanFor(
+    String service,
+    bool Function(DfuScanResult) matches,
+  ) async {
     final completer = Completer<DfuScanResult?>();
-    final subscription =
-        transport.scan(serviceUuids: const [DfuUuids.secureService]).listen(
+    final subscription = transport.scan(serviceUuids: [service]).listen(
       (result) {
         if (matches(result) && !completer.isCompleted) {
           completer.complete(result);

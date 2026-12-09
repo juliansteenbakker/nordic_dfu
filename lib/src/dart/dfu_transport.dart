@@ -73,6 +73,9 @@ abstract class DfuConnection {
   /// Completes when the link drops, for whatever reason.
   Future<void> get disconnected;
 
+  /// Reads [characteristic].
+  Future<Uint8List> read(DfuCharacteristic characteristic);
+
   /// Writes [value] to [characteristic].
   Future<void> write(
     DfuCharacteristic characteristic,

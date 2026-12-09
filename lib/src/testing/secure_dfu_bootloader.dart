@@ -22,7 +22,8 @@ const _extendedError = 0x0B;
 /// What a simulated bootloader does after a request; see
 /// [SecureDfuBootloader].
 class BootloaderOutput {
-  BootloaderOutput._(this.notifications, {this.reset = false});
+  /// Creates a [BootloaderOutput].
+  BootloaderOutput(this.notifications, {this.reset = false});
 
   /// Control Point notifications to send, in order.
   final List<Uint8List> notifications;
@@ -115,7 +116,7 @@ class SecureDfuBootloader {
         _sinceReceipt = 0;
         return _respond(op, _success);
       case _opChecksum:
-        return BootloaderOutput._([_checksumResponse()]);
+        return BootloaderOutput([_checksumResponse()]);
       case _opExecute:
         return _execute();
       case _opSelect:
@@ -137,9 +138,9 @@ class SecureDfuBootloader {
     }
     if (prn > 0 && ++_sinceReceipt >= prn) {
       _sinceReceipt = 0;
-      return BootloaderOutput._([_checksumResponse()]);
+      return BootloaderOutput([_checksumResponse()]);
     }
-    return BootloaderOutput._([]);
+    return BootloaderOutput([]);
   }
 
   BootloaderOutput _create(int type, int size) {
@@ -230,7 +231,7 @@ class SecureDfuBootloader {
         installed.add(Uint8List.fromList(_data));
         installedInitPackets.add(_executedCommand!);
         _reset();
-        return BootloaderOutput._(
+        return BootloaderOutput(
           [_response(_opExecute, _success)],
           reset: true,
         );
@@ -267,7 +268,7 @@ class SecureDfuBootloader {
     int status, [
     List<int> payload = const [],
   ]) =>
-      BootloaderOutput._([_response(op, status, payload)]);
+      BootloaderOutput([_response(op, status, payload)]);
 
   Uint8List _response(int op, int status, [List<int> payload = const []]) =>
       Uint8List.fromList([_opResponse, op, status, ...payload]);
