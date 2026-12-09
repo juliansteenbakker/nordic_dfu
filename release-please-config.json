@@ -21,7 +21,13 @@
     ".": {
       "extra-files": [
         "darwin/nordic_dfu.podspec"
-      ]
+      ],
+      "exclude-paths": ["packages"]
+    },
+    "packages/nordic_dfu_windows": {
+      "component": "nordic_dfu_windows",
+      "include-component-in-tag": true,
+      "bump-minor-pre-major": true
     }
   }
 }
