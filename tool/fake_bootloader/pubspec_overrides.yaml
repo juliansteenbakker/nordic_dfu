@@ -1,0 +1,3 @@
+dependency_overrides:
+  nordic_dfu:
+    path: ../..
