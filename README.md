@@ -6,7 +6,8 @@
 Fork from [flutter_nordic_dfu](https://pub.dev/packages/flutter_nordic_dfu) and updated with latest dependencies, now with macOS support from version 6.0.0.
 
 This library allows you to do a Device Firmware Update (DFU) of your nrf51 or
-nrf52 chip from Nordic Semiconductor. It works for Android, iOS, and MacOS.
+nrf52 chip from Nordic Semiconductor. It works for Android, iOS and macOS, and for Windows
+with [nordic_dfu_windows](#windows).
 
 This is the implementation of the reference "[react-native-nordic-dfu](https://github.com/Pilloxa/react-native-nordic-dfu)"
 
@@ -149,6 +150,36 @@ Previously the plugin declared `BLUETOOTH_SCAN`, `ACCESS_FINE_LOCATION` and
 up). If your app relies on those and does not declare them itself, add them as shown above, or
 scanning stops working after upgrading. Apps that were fighting the old declarations with
 `tools:maxSdkVersion` or `tools:node="remove"` can delete those workarounds.
+
+## Windows
+
+Windows has no native DFU library from Nordic, so
+[nordic_dfu_windows](packages/nordic_dfu_windows) runs Secure DFU in Dart over
+[flutter_ble_central](https://pub.dev/packages/flutter_ble_central). Add it next to `nordic_dfu`
+and call `NordicDfu` as on the other platforms:
+
+```yaml
+dependencies:
+  nordic_dfu: ^8.2.0
+  nordic_dfu_windows: ^0.1.0
+```
+
+It is a separate package because `flutter_ble_central` also contains Android and iOS code and
+declares Bluetooth permissions, which `nordic_dfu` leaves to your app. Adding `nordic_dfu_windows`
+brings `flutter_ble_central` into your app on those platforms as well.
+
+- Pass the address as `flutter_ble_central` reports it (a decimal number) or as
+  `AA:BB:CC:DD:EE:FF`.
+- Tune the update with `startDfu(dartParameters: DartParameters(...))`; `androidParameters` and
+  `darwinParameters` do not apply.
+- Supported: Secure DFU (SDK 12 and later), buttonless DFU with and without bond sharing, the
+  experimental buttonless service of SDK 12 (with
+  `enableUnsafeExperimentalButtonlessServiceInSecureDfu`), packages with a SoftDevice and
+  bootloader, and resuming an interrupted update.
+- Not supported yet: Legacy DFU (SDK 11 and older).
+- Buttonless DFU with bond sharing needs the device to be paired in Windows before the update.
+- Windows negotiates the MTU itself and does not let apps pick the connection interval, so updates
+  are slower than on Android.
 
 ## Parallel DFU
 

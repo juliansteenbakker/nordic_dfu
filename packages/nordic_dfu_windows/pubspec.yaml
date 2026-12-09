@@ -1,0 +1,28 @@
+name: nordic_dfu_windows
+description: Windows implementation of nordic_dfu. Runs Nordic Secure DFU in Dart over flutter_ble_central.
+version: 0.0.0
+homepage: https://github.com/juliansteenbakker/nordic_dfu
+repository: https://github.com/juliansteenbakker/nordic_dfu/tree/master/packages/nordic_dfu_windows
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_ble_central: ^1.1.1
+  nordic_dfu: ^8.2.0
+
+dev_dependencies:
+  archive: ^4.0.0
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ">=10.0.0 <12.0.0"
+
+flutter:
+  plugin:
+    implements: nordic_dfu
+    platforms:
+      windows:
+        dartPluginClass: NordicDfuWindows

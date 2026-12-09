@@ -1,0 +1,47 @@
+# nordic_dfu_windows
+
+The Windows implementation of [nordic_dfu](https://pub.dev/packages/nordic_dfu). It runs Nordic
+Secure DFU in Dart over [flutter_ble_central](https://pub.dev/packages/flutter_ble_central).
+
+## Usage
+
+Add it next to `nordic_dfu`, then use `NordicDfu` as on the other platforms:
+
+```yaml
+dependencies:
+  nordic_dfu: ^8.2.0
+  nordic_dfu_windows: ^0.1.0
+```
+
+```dart
+await NordicDfu().startDfu(
+  address, // as flutter_ble_central reports it, or AA:BB:CC:DD:EE:FF
+  'C:\\firmware\\app_dfu_package.zip',
+  dartParameters: const DartParameters(packetReceiptNotificationParameter: 12),
+  dfuEventHandler: DfuEventHandler(
+    onProgressChanged: (address, percent, speed, avgSpeed, part, parts) {},
+  ),
+);
+```
+
+`nordic_dfu_windows` is not endorsed by `nordic_dfu`, because `flutter_ble_central` also contains
+Android and iOS code and declares Bluetooth permissions, which `nordic_dfu` leaves to your app.
+Depending on it brings `flutter_ble_central` into your app on those platforms as well.
+
+## What works
+
+- Secure DFU, from the nRF5 SDK 12 on.
+- Buttonless DFU with and without bond sharing. With bond sharing, pair the device in Windows
+  first. The experimental buttonless service of SDK 12 is used when
+  `enableUnsafeExperimentalButtonlessServiceInSecureDfu` is set.
+- Packages with a SoftDevice and bootloader as well as an application.
+- Resuming an update that was interrupted, and retrying after a disconnection.
+
+Legacy DFU (SDK 11 and older) is not supported yet.
+
+## Notes
+
+- Windows negotiates the MTU itself and does not let apps choose the connection interval, so
+  updates are slower than on Android.
+- The update scans for the bootloader with `flutter_ble_central`. Don't scan with it yourself
+  while an update runs.
