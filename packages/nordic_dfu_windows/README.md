@@ -1,7 +1,7 @@
 # nordic_dfu_windows
 
 The Windows implementation of [nordic_dfu](https://pub.dev/packages/nordic_dfu). It runs Nordic
-Secure DFU in Dart over [flutter_ble_central](https://pub.dev/packages/flutter_ble_central).
+DFU in Dart over [flutter_ble_central](https://pub.dev/packages/flutter_ble_central).
 
 ## Usage
 
