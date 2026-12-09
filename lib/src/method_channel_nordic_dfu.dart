@@ -77,7 +77,9 @@ class MethodChannelNordicDfu extends NordicDfuPlatform {
 
   @override
   Future<String?> abortDfu({String? address}) {
-    if (address != null && defaultTargetPlatform == TargetPlatform.android) {
+    if (address != null &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
       debugPrint(
         '[NordicDfu:abortDfu] Warning: aborting all DFU processes on Android',
       );
