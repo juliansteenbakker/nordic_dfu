@@ -1,0 +1,103 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_dfu/nordic_dfu_platform_interface.dart';
+import 'package:nordic_dfu/src/dart/crc32.dart';
+
+import 'dfu_test_utils.dart';
+
+class _Transport extends DfuTransport {
+  @override
+  Future<DfuConnection> connect(String address, {required Duration timeout}) =>
+      throw UnimplementedError();
+
+  @override
+  Stream<DfuScanResult> scan({required List<String> serviceUuids}) =>
+      const Stream.empty();
+}
+
+void main() {
+  test('crc32 matches the IEEE check value, also in parts', () {
+    final bytes = utf8.encode('123456789');
+    expect(crc32(bytes), 0xCBF43926);
+    expect(crc32(bytes, crc: crc32(bytes, end: 4), start: 4), 0xCBF43926);
+  });
+
+  test('bootloaderAddress adds 1 to the lowest byte without carry', () {
+    final transport = _Transport();
+    const cases = {
+      'AA:BB:CC:DD:EE:10': 'AA:BB:CC:DD:EE:11',
+      'AA:BB:CC:DD:EE:FF': 'AA:BB:CC:DD:EE:00',
+      'aa:bb:cc:dd:ee:0f': 'aa:bb:cc:dd:ee:10',
+      '187723572702975': '187723572702720',
+    };
+    cases.forEach((address, bootloader) {
+      expect(transport.bootloaderAddress(address), bootloader);
+    });
+    expect(transport.bootloaderAddress('some-web-id'), isNull);
+  });
+
+  test('normalize expands short UUIDs', () {
+    expect(DfuUuids.normalize('FE59'), DfuUuids.secureService);
+    expect(
+      DfuUuids.normalize('{8EC90001-F315-4F60-9FB8-838830DAEA50}'),
+      DfuUuids.secureControlPoint,
+    );
+  });
+
+  group('DfuPackage.fromZip', () {
+    test('orders SoftDevice and bootloader before the application', () {
+      final application = testImage(DfuImageType.application, 100);
+      final system = testImage(DfuImageType.softdeviceBootloader, 50);
+      final package = DfuPackage.fromZip(zipPackage([application, system]));
+
+      expect(package.images.map((i) => i.type), [
+        DfuImageType.softdeviceBootloader,
+        DfuImageType.application,
+      ]);
+      expect(package.images.last.firmware, application.firmware);
+      expect(package.images.last.initPacket, application.initPacket);
+    });
+
+    TypeMatcher<DfuException> dfuError(int error) =>
+        isA<DfuException>().having((e) => e.error, 'error', error);
+
+    test('rejects files that are not DFU packages', () {
+      expect(
+        () => DfuPackage.fromZip(Uint8List.fromList([1, 2, 3])),
+        throwsA(dfuError(DfuErrors.fileInvalid)),
+      );
+      expect(
+        () => DfuPackage.fromZip(zipPackage([], manifest: {'other': 1})),
+        throwsA(dfuError(DfuErrors.fileTypeUnsupported)),
+      );
+      expect(
+        () => DfuPackage.fromZip(
+          zipPackage(
+            [],
+            manifest: {
+              'manifest': {
+                'application': {'bin_file': 'app.bin', 'dat_file': 'app.dat'},
+              },
+            },
+          ),
+        ),
+        throwsA(dfuError(DfuErrors.fileInvalid)),
+      );
+    });
+
+    test('points MCUboot packages to SMP', () {
+      expect(
+        () => DfuPackage.fromZip(zipPackage([], manifest: {'files': []})),
+        throwsA(
+          dfuError(DfuErrors.fileTypeUnsupported).having(
+            (e) => e.message,
+            'message',
+            contains('SMP'),
+          ),
+        ),
+      );
+    });
+  });
+}

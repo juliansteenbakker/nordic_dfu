@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:nordic_dfu/src/nordic_dfu_platform.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
+import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
 import 'package:nordic_dfu/src/parameters/darwin_parameters.dart';
 
 /// Implementation backed by Nordic's native libraries on Android, iOS and
@@ -60,6 +61,7 @@ class MethodChannelNordicDfu extends NordicDfuPlatform {
     required bool enableUnsafeExperimentalButtonlessServiceInSecureDfu,
     required AndroidParameters androidParameters,
     required DarwinParameters darwinParameters,
+    required DartParameters dartParameters,
   }) {
     return methodChannel.invokeMethod('startDfu', {
       'address': address,

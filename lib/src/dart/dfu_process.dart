@@ -1,0 +1,393 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:nordic_dfu/src/dart/buttonless_dfu.dart';
+import 'package:nordic_dfu/src/dart/dfu_exception.dart';
+import 'package:nordic_dfu/src/dart/dfu_package.dart';
+import 'package:nordic_dfu/src/dart/dfu_transport.dart';
+import 'package:nordic_dfu/src/dart/dfu_uuids.dart';
+import 'package:nordic_dfu/src/dart/secure_dfu.dart';
+import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
+
+/// Receives the events of a [DfuProcess], named as `DfuEventHandler`'s
+/// callbacks.
+typedef DfuEventSink = void Function(
+  String name, [
+  Map<String, Object?> values,
+]);
+
+/// Updates one device: connects, switches it to the bootloader when needed,
+/// sends every image of the package and retries after disconnections.
+class DfuProcess {
+  /// Creates a [DfuProcess] for the device at [address].
+  DfuProcess({
+    required this.transport,
+    required this.address,
+    required this.package,
+    required this.emit,
+    this.parameters = const DartParameters(),
+    int? numberOfPackets,
+    this.allowExperimentalButtonless = false,
+    this.log,
+    this.retryDelay = const Duration(seconds: 1),
+    Random? random,
+  })  : _packetsBeforeReceipt =
+            numberOfPackets ?? parameters.packetReceiptNotificationParameter,
+        _random = random ?? Random(),
+        _target = address;
+
+  /// The transport to the device.
+  final DfuTransport transport;
+
+  /// The address the update was started for; events carry this address.
+  final String address;
+
+  /// What to send.
+  final DfuPackage package;
+
+  /// Receives the progress events.
+  final DfuEventSink emit;
+
+  /// Tuning.
+  final DartParameters parameters;
+
+  /// Whether to use the experimental buttonless service of SDK 12.
+  final bool allowExperimentalButtonless;
+
+  /// Receives log messages.
+  final void Function(String message)? log;
+
+  /// Pause before reconnecting after a disconnection.
+  final Duration retryDelay;
+
+  final int _packetsBeforeReceipt;
+  final Random _random;
+
+  String _target;
+  int _image = 0;
+  bool _started = false;
+  bool _aborted = false;
+  DfuConnection? _connection;
+
+  // Progress of the current image.
+  int _partSize = 1;
+  int _percent = -1;
+  int _bytesAtStart = 0;
+  DateTime _startTime = DateTime.now();
+  int _lastBytes = 0;
+  DateTime _lastTime = DateTime.now();
+
+  /// Runs the update; throws [DfuException] when it fails and
+  /// [DfuAbortedException] when [abort] was called.
+  Future<void> run() async {
+    var retries = 0;
+    while (true) {
+      try {
+        await _runOnce();
+        return;
+      } on Object catch (e) {
+        final error = await _translate(e);
+        if (error is DfuAbortedException) throw error;
+        await _connection?.disconnect().catchError((_) {});
+        if (error is DfuDisconnectedException &&
+            retries < parameters.numberOfRetries) {
+          retries++;
+          log?.call('Disconnected, retrying ($retries/'
+              '${parameters.numberOfRetries})');
+          emit('onDeviceDisconnected');
+          await Future<void>.delayed(retryDelay);
+          if (_aborted) throw const DfuAbortedException();
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
+  /// Stops the update; [run] then throws [DfuAbortedException].
+  ///
+  /// A bootloader that was interrupted stays in DFU mode, and a new update
+  /// resumes where this one stopped.
+  void abort() {
+    _aborted = true;
+    unawaited(_connection?.disconnect().catchError((_) {}));
+  }
+
+  Future<Exception> _translate(Object e) async {
+    if (_aborted) return const DfuAbortedException();
+    if (e is DfuException) return e;
+    if (e is DfuAbortedException) return e;
+    if (e is TimeoutException) return const DfuDisconnectedException();
+    // A Bluetooth operation usually fails before the transport reports that
+    // the link dropped; such a failure counts as a disconnection.
+    final connection = _connection;
+    if (connection == null) return _failure(e);
+    final dropped = await connection.disconnected.then((_) => true).timeout(
+          const Duration(milliseconds: 500),
+          onTimeout: () => false,
+        );
+    if (dropped) return const DfuDisconnectedException();
+    return _failure(e);
+  }
+
+  DfuException _failure(Object e) => DfuException(
+        DfuErrors.deviceDisconnected,
+        'Bluetooth operation failed: $e',
+        type: DfuErrorType.communication,
+      );
+
+  Future<void> _runOnce() async {
+    while (true) {
+      final connection = await _connect(_target);
+
+      if (SecureDfu.isBootloader(connection)) {
+        await _sendImages(connection);
+        if (_image == package.images.length) return;
+        // The bootloader resets after each image; the next one goes to the
+        // bootloader started from the image just sent.
+        await _awaitDisconnection(connection);
+        _target = await _findBootloader(
+          previous: _target,
+          name: null,
+          newAddressExpected: true,
+        );
+        continue;
+      }
+
+      final kind = ButtonlessDfuKind.of(
+        connection,
+        allowExperimental: allowExperimentalButtonless,
+      );
+      if (kind != null) {
+        emit('onEnablingDfuMode');
+        final name = parameters.alternativeAdvertisingNameEnabled &&
+                kind.newAddressExpected
+            ? parameters.alternativeAdvertisingName ??
+                'Dfu${_random.nextInt(100000).toString().padLeft(5, '0')}'
+            : null;
+        final nameSet = await enterBootloader(
+          connection,
+          kind,
+          name: name,
+          log: log,
+        );
+        _target = await _findBootloader(
+          previous: _target,
+          name: nameSet ? name : null,
+          newAddressExpected: kind.newAddressExpected,
+        );
+        continue;
+      }
+
+      await connection.disconnect();
+      if (connection.services.containsKey(DfuUuids.legacyService)) {
+        throw const DfuException(
+          DfuErrors.serviceNotFound,
+          'The device uses Legacy DFU, which is not supported on this '
+          'platform yet',
+        );
+      }
+      throw const DfuException(
+        DfuErrors.serviceNotFound,
+        'The device has no DFU service',
+      );
+    }
+  }
+
+  Future<DfuConnection> _connect(String address) async {
+    emit('onDeviceConnecting');
+    Object? lastError;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (_aborted) throw const DfuAbortedException();
+      try {
+        final connection = await transport.connect(
+          address,
+          timeout: parameters.connectionTimeout,
+        );
+        _connection = connection;
+        if (_aborted) {
+          await connection.disconnect();
+          throw const DfuAbortedException();
+        }
+        emit('onDeviceConnected');
+        return connection;
+      } on DfuAbortedException {
+        rethrow;
+      } on Object catch (e) {
+        lastError = e;
+        log?.call('Connection attempt $attempt failed: $e');
+        if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+    throw DfuException(
+      DfuErrors.deviceDisconnected,
+      'Unable to connect to $address: $lastError',
+      type: DfuErrorType.communicationState,
+    );
+  }
+
+  Future<void> _sendImages(DfuConnection connection) async {
+    if (!_started) {
+      _started = true;
+      emit('onDfuProcessStarting');
+    }
+
+    final dfu = SecureDfu(
+      connection,
+      packetsBeforeReceipt: _packetsBeforeReceipt,
+      objectDelay: parameters.dataObjectPreparationDelay,
+      isAborted: () => _aborted,
+      log: log,
+    );
+    await dfu.open();
+    try {
+      while (true) {
+        final image = package.images[_image];
+        final init = image.initPacket;
+        if (init == null) {
+          throw const DfuException(
+            DfuErrors.initPacketRequired,
+            'Secure DFU requires an init packet',
+          );
+        }
+
+        try {
+          await dfu.sendInitPacket(
+            init,
+            allowResume: !parameters.disableResume,
+          );
+        } on DfuRemoteException catch (e) {
+          // The SoftDevice and bootloader may already be up to date, in which
+          // case the bootloader refuses them; the application may still fit.
+          final application = package.images
+              .indexWhere((i) => i.type == DfuImageType.application);
+          if (image.type == DfuImageType.application || application < 0) {
+            rethrow;
+          }
+          log?.call('${image.type.manifestKey} rejected (${e.message}), '
+              'sending the application only');
+          _image = application;
+          continue;
+        }
+
+        emit('onDfuProcessStarted');
+        _startProgress(image.firmware.length);
+        await dfu.sendFirmware(
+          image.firmware,
+          onProgress: _progress,
+          onValidating: () => emit('onFirmwareValidating'),
+        );
+        _image++;
+        break;
+      }
+    } finally {
+      await dfu.close();
+    }
+
+    if (_image == package.images.length) {
+      emit('onDeviceDisconnecting');
+      await _awaitDisconnection(connection);
+      emit('onDeviceDisconnected');
+    }
+  }
+
+  Future<void> _awaitDisconnection(DfuConnection connection) =>
+      connection.disconnected.timeout(
+        const Duration(seconds: 5),
+        onTimeout: connection.disconnect,
+      );
+
+  Future<String> _findBootloader({
+    required String previous,
+    required String? name,
+    required bool newAddressExpected,
+  }) async {
+    if (parameters.rebootTime > Duration.zero) {
+      await Future<void>.delayed(parameters.rebootTime);
+    }
+    if (!newAddressExpected) return previous;
+
+    final incremented = transport.bootloaderAddress(previous);
+    String key(String address) =>
+        transport.normalizeAddress(address).toUpperCase();
+    final addresses = {
+      key(previous),
+      if (incremented != null) key(incremented),
+    };
+    log?.call('Scanning for the bootloader');
+
+    final found = await _scanFor(
+      (r) =>
+          addresses.contains(key(r.address)) ||
+          (name != null && r.name == name),
+    );
+    if (_aborted) throw const DfuAbortedException();
+
+    if (found != null) {
+      log?.call('Bootloader found at ${found.address}');
+      return found.address;
+    }
+    // As on Android: the bootloader may simply not have been seen yet.
+    log?.call('Bootloader not found, trying ${incremented ?? previous}');
+    return incremented ?? previous;
+  }
+
+  Future<DfuScanResult?> _scanFor(bool Function(DfuScanResult) matches) async {
+    final completer = Completer<DfuScanResult?>();
+    final subscription =
+        transport.scan(serviceUuids: const [DfuUuids.secureService]).listen(
+      (result) {
+        if (matches(result) && !completer.isCompleted) {
+          completer.complete(result);
+        }
+      },
+      onError: (Object e) {
+        log?.call('Scan failed: $e');
+        if (!completer.isCompleted) completer.complete(null);
+      },
+      onDone: () {
+        if (!completer.isCompleted) completer.complete(null);
+      },
+    );
+    try {
+      return await completer.future
+          .timeout(parameters.scanTimeout, onTimeout: () => null);
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
+  void _startProgress(int size) {
+    _partSize = max(size, 1);
+    _percent = -1;
+    _bytesAtStart = -1;
+  }
+
+  void _progress(int bytes) {
+    final now = DateTime.now();
+    if (_bytesAtStart < 0) {
+      _bytesAtStart = bytes;
+      _startTime = _lastTime = now;
+      _lastBytes = bytes;
+    }
+    final percent = bytes * 100 ~/ _partSize;
+    if (percent == _percent) return;
+    _percent = percent;
+
+    final elapsed = now.difference(_lastTime).inMicroseconds / 1000;
+    final total = now.difference(_startTime).inMicroseconds / 1000;
+    // Bytes per millisecond, as the native libraries report it.
+    final speed = elapsed > 0 ? (bytes - _lastBytes) / elapsed : 0.0;
+    final avgSpeed = total > 0 ? (bytes - _bytesAtStart) / total : 0.0;
+    _lastBytes = bytes;
+    _lastTime = now;
+
+    emit('onProgressChanged', {
+      'percent': percent,
+      'speed': speed,
+      'avgSpeed': avgSpeed,
+      'currentPart': _image + 1,
+      'partsTotal': package.images.length,
+    });
+  }
+}

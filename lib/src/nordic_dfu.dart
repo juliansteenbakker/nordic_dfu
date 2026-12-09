@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:nordic_dfu/src/dfu_event_handler.dart';
 import 'package:nordic_dfu/src/nordic_dfu_platform.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
+import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
 import 'package:nordic_dfu/src/parameters/darwin_parameters.dart';
 
 /// A singleton class to handle the Nordic DFU process.
@@ -37,6 +38,9 @@ class NordicDfu {
   }
 
   /// Starts the DFU process.
+  ///
+  /// [androidParameters] apply on Android, [darwinParameters] on iOS and
+  /// macOS, and [dartParameters] on the platforms that run DFU in Dart.
   Future<String?> startDfu(
     String address,
     String filePath, {
@@ -47,6 +51,7 @@ class NordicDfu {
     bool enableUnsafeExperimentalButtonlessServiceInSecureDfu = false,
     AndroidParameters androidParameters = const AndroidParameters(),
     DarwinParameters darwinParameters = const DarwinParameters(),
+    DartParameters dartParameters = const DartParameters(),
     DfuEventHandler? dfuEventHandler,
   }) {
     _eventHandlerMap[address] = DfuEventHandler(
@@ -77,6 +82,7 @@ class NordicDfu {
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
       androidParameters: androidParameters,
       darwinParameters: darwinParameters,
+      dartParameters: dartParameters,
     );
   }
 
