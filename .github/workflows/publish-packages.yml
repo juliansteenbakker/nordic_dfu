@@ -1,10 +1,12 @@
-name: Publish nordic_dfu_windows to pub.dev
+name: Publish platform packages to pub.dev
 
-# release-please tags this package's releases as "nordic_dfu_windows-v<version>".
+# release-please tags the releases of a package in packages/ as
+# "<package>-v<version>".
 on:
   push:
     tags:
       - "nordic_dfu_windows-v[0-9]+.[0-9]+.[0-9]+*"
+      - "nordic_dfu_linux-v[0-9]+.[0-9]+.[0-9]+*"
 
 jobs:
   publish:
@@ -13,9 +15,6 @@ jobs:
     environment: pub.dev
     permissions:
       id-token: write # Required for pub.dev OIDC authentication.
-    defaults:
-      run:
-        working-directory: packages/nordic_dfu_windows
     steps:
       - uses: actions/checkout@v7
 
@@ -25,15 +24,19 @@ jobs:
       # See publish.yml: flutter-action does not fetch the OIDC token itself.
       - uses: dart-lang/setup-dart@v1
 
+      - name: Find Package
+        run: echo "PACKAGE_DIR=packages/${GITHUB_REF_NAME%-v*}" >> "$GITHUB_ENV"
+
       # The root .pubignore keeps packages/ out of nordic_dfu, but pub applies
       # it here too. The override points nordic_dfu at this repository, which
       # a published package must not do.
       - name: Prepare Package
-        run: rm ../../.pubignore pubspec_overrides.yaml
+        run: rm .pubignore "$PACKAGE_DIR/pubspec_overrides.yaml"
 
-      # A release of both packages tags them together, and the nordic_dfu
+      # A release of several packages tags them together, and the nordic_dfu
       # version this package needs may not be on pub.dev yet.
       - name: Wait For nordic_dfu
+        working-directory: ${{ env.PACKAGE_DIR }}
         run: |
           for attempt in $(seq 1 20); do
             flutter pub get && exit 0
@@ -42,4 +45,5 @@ jobs:
           exit 1
 
       - name: Publish
+        working-directory: ${{ env.PACKAGE_DIR }}
         run: flutter pub publish --force

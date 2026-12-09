@@ -166,14 +166,20 @@ jobs:
       - name: Check Code Formatting
         run: dart format --set-exit-if-changed .
 
-  windows_package:
-    name: Windows Package
+  # The platform packages that run DFU in Dart. The Linux tests talk to a mock
+  # BlueZ over D-Bus, which only works on Linux.
+  packages:
+    name: ${{ matrix.package }}
     needs: formatting
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [nordic_dfu_windows, nordic_dfu_linux]
     defaults:
       run:
-        working-directory: packages/nordic_dfu_windows
+        working-directory: packages/${{ matrix.package }}
 
     steps:
       - name: Checkout Repository
@@ -310,3 +316,32 @@ jobs:
       - name: Build Example App
         working-directory: packages/nordic_dfu_windows/example
         run: flutter build windows --debug
+
+  build_linux:
+    name: Linux Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_linux/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_linux/example
+        run: flutter build linux --debug
