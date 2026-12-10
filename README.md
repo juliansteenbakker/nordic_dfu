@@ -96,6 +96,7 @@ The file does not need a `.zip` extension. Firmware downloaded to a temporary fi
 | `INVALID_FIRMWARE` | The file exists but is not a valid Distribution packet. The details field carries the reason from the DFU library, for example a missing `manifest.json`. |
 | `ABNORMAL_PARAMETER` | `address` or `filePath` was missing from the call. |
 | `DFU_START_ERROR` | The DFU library refused to start, for example on a malformed device address. |
+| `ADJACENT_DFU_RUNNING` | Android only: a DFU is running for a device with an adjacent address (`…:46` and `…:47`), see [Android](#android). The details field carries that address. |
 
 On Android, assets are copied into the app's cache directory before the update and the copy is
 deleted once the DFU finishes, fails, or is aborted.
@@ -177,7 +178,7 @@ Available from version 7.0.0
 - ✅ Callbacks set in `startDfu`  are called independently for each device.
 - ✅ All active DFU processes can be aborted using the `abortDfu` method without an `address`.
 - ❌ DFU processes cannot be individually aborted using the `abortDfu` method with an `address` due to current limitations in the underlying [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library).
-- ⚠️ Devices with adjacent addresses (`…:46` and `…:47`) should be updated one after another. A device in bootloader mode advertises with its address incremented by one, so the [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library) cannot tell such a pair apart and may report their events against the wrong device. A warning is logged when this is detected.
+- ⚠️ Devices with adjacent addresses (`…:46` and `…:47`) should be updated one after another. A device in bootloader mode advertises with its address incremented by one, so the [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library) cannot tell such a pair apart. `startDfu` therefore refuses the second one with `ADJACENT_DFU_RUNNING`.
 
 ## Address Mapping
 

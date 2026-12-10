@@ -98,6 +98,15 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
             result.error("ABNORMAL_PARAMETER", "address and filePath are required", null)
             return
         }
+        nordicDfu?.adjacentActiveDfu(address)?.let { adjacent ->
+            result.error(
+                "ADJACENT_DFU_RUNNING",
+                "A DFU is running for $adjacent, whose address is adjacent to $address. " +
+                    "Update these devices one after another.",
+                adjacent
+            )
+            return
+        }
 
         // Handle asset files
         var tempFirmwareFile: File? = null
