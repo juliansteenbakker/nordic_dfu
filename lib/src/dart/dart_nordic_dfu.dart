@@ -45,6 +45,9 @@ class DartNordicDfu extends NordicDfuPlatform {
   final StreamController<DfuPlatformEvent> _events =
       StreamController.broadcast(sync: true);
   final Map<String, DfuProcess> _processes = {};
+  // Addresses whose firmware file is being read, and whether that update
+  // was aborted meanwhile.
+  final Map<String, bool> _loading = {};
 
   @override
   Stream<DfuPlatformEvent> get events => _events.stream;
@@ -62,7 +65,10 @@ class DartNordicDfu extends NordicDfuPlatform {
     required DarwinParameters darwinParameters,
     required DartParameters dartParameters,
   }) async {
+    _checkNotRunning(address);
     final Uint8List bytes;
+    _loading[address] = false;
+    final bool aborted;
     try {
       bytes = fileInAsset
           ? (await rootBundle.load(filePath)).buffer.asUint8List()
@@ -73,12 +79,19 @@ class DartNordicDfu extends NordicDfuPlatform {
         message: 'Firmware file not found',
         details: '$filePath: $e',
       );
+    } finally {
+      aborted = _loading.remove(address)!;
+    }
+    if (aborted) {
+      _emit(address, 'onDfuAborted');
+      throw _abortedError(address);
     }
 
     // Not `return await`: older and newer lint sets disagree on it.
     final result = await startDfuWithData(
       address: address,
       data: bytes,
+      forceDfu: forceDfu,
       numberOfPackets: numberOfPackets,
       enableUnsafeExperimentalButtonlessServiceInSecureDfu:
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
@@ -91,25 +104,14 @@ class DartNordicDfu extends NordicDfuPlatform {
   Future<String?> startDfuWithData({
     required String address,
     required Uint8List data,
+    bool forceDfu = false,
     int? numberOfPackets,
     bool enableUnsafeExperimentalButtonlessServiceInSecureDfu = false,
     DartParameters dartParameters = const DartParameters(),
   }) async {
-    if (_processes.containsKey(address)) {
-      throw PlatformException(
-        code: 'DFU_IN_PROGRESS',
-        message: 'A DFU process is already running for $address',
-      );
-    }
-
-    void emit(String name, [Map<String, Object?>? values]) {
-      final event = (
-        name: name,
-        address: address,
-        values: values == null ? null : {...values, 'deviceAddress': address},
-      );
-      _events.add(event);
-    }
+    _checkNotRunning(address);
+    void emit(String name, [Map<String, Object?>? values]) =>
+        _emit(address, name, values);
 
     try {
       final package = DfuPackage.fromZip(data);
@@ -121,6 +123,7 @@ class DartNordicDfu extends NordicDfuPlatform {
         numberOfPackets: numberOfPackets,
         allowExperimentalButtonless:
             enableUnsafeExperimentalButtonlessServiceInSecureDfu,
+        forceDfu: forceDfu,
         emit: emit,
         log: log == null ? null : (message) => log!(address, message),
         retryDelay: retryDelay,
@@ -130,11 +133,7 @@ class DartNordicDfu extends NordicDfuPlatform {
       return address;
     } on DfuAbortedException {
       emit('onDfuAborted');
-      throw PlatformException(
-        code: 'DFU_ABORTED',
-        message: 'DFU ABORTED by user',
-        details: 'device address: $address',
-      );
+      throw _abortedError(address);
     } on DfuException catch (e) {
       emit('onDeviceDisconnected');
       emit('onError', {
@@ -158,9 +157,35 @@ class DartNordicDfu extends NordicDfuPlatform {
       for (final process in _processes.values) {
         process.abort();
       }
+      _loading.updateAll((_, __) => true);
     } else {
       _processes[address]?.abort();
+      if (_loading.containsKey(address)) _loading[address] = true;
     }
     return null;
   }
+
+  void _checkNotRunning(String address) {
+    if (_processes.containsKey(address) || _loading.containsKey(address)) {
+      throw PlatformException(
+        code: 'DFU_IN_PROGRESS',
+        message: 'A DFU process is already running for $address',
+      );
+    }
+  }
+
+  void _emit(String address, String name, [Map<String, Object?>? values]) {
+    final event = (
+      name: name,
+      address: address,
+      values: values == null ? null : {...values, 'deviceAddress': address},
+    );
+    _events.add(event);
+  }
+
+  PlatformException _abortedError(String address) => PlatformException(
+        code: 'DFU_ABORTED',
+        message: 'DFU ABORTED by user',
+        details: 'device address: $address',
+      );
 }

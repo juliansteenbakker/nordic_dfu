@@ -105,6 +105,13 @@ class DfuRemoteException extends DfuException {
   final int status;
 }
 
+/// The bootloader refused to execute the init packet, for instance because
+/// the image it describes is not newer than the installed one.
+class DfuInitPacketRejectedException extends DfuRemoteException {
+  /// Creates a [DfuInitPacketRejectedException].
+  DfuInitPacketRejectedException(super.kind, super.status, super.message);
+}
+
 /// The DFU process was aborted by the app.
 class DfuAbortedException implements Exception {
   /// Creates a [DfuAbortedException].

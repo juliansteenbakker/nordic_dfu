@@ -10,7 +10,7 @@ import 'package:nordic_dfu/src/dart/dfu_transport.dart';
 class DfuResponses {
   /// Starts collecting [values], failing waits once [connection] drops.
   DfuResponses(Stream<Uint8List> values, DfuConnection connection) {
-    _subscription = values.listen(_add);
+    _subscription = values.listen(_add, onError: _fail);
     unawaited(
       connection.disconnected.then((_) {
         _disconnected = true;
@@ -24,6 +24,7 @@ class DfuResponses {
   final Queue<Uint8List> _buffer = Queue();
   Completer<Uint8List>? _waiter;
   bool _disconnected = false;
+  Object? _error;
 
   void _add(Uint8List value) {
     final waiter = _waiter;
@@ -35,10 +36,26 @@ class DfuResponses {
     }
   }
 
+  void _fail(Object error) {
+    final waiter = _waiter;
+    if (waiter != null) {
+      _waiter = null;
+      waiter.completeError(error);
+    } else {
+      _error = error;
+    }
+  }
+
   /// The next value; throws [TimeoutException] after [timeout] and
-  /// [DfuDisconnectedException] when the link drops.
+  /// [DfuDisconnectedException] when the link drops. An error of the
+  /// notification stream is thrown by the wait it interrupts, or the next.
   Future<Uint8List> next(Duration timeout) {
     if (_buffer.isNotEmpty) return Future.value(_buffer.removeFirst());
+    final error = _error;
+    if (error != null) {
+      _error = null;
+      return Future.error(error);
+    }
     if (_disconnected) {
       return Future.error(const DfuDisconnectedException());
     }

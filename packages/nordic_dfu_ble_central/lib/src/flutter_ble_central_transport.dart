@@ -78,6 +78,15 @@ class FlutterBleCentralTransport extends DfuTransport {
         : DeviceAddressFormat.colonHex;
   }
 
+  // flutter_ble_central reports these instead of failing the scan.
+  static const Set<CentralBluetoothState> _notScanning = {
+    CentralBluetoothState.turnedOff,
+    CentralBluetoothState.unsupported,
+    CentralBluetoothState.denied,
+    CentralBluetoothState.permanentlyDenied,
+    CentralBluetoothState.restricted,
+  };
+
   static final _mac = RegExp(r'^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$');
   static const _bootloaderPrefix = 'bootloader:';
 
@@ -141,22 +150,28 @@ class FlutterBleCentralTransport extends DfuTransport {
     // connect to a registered address is refused.
     await _disconnectQuietly(id);
 
-    final connected = _central.onConnectionStateChanged
-        .firstWhere(
-          (e) => e.address == id && e.state == GattConnectionState.connected,
-        )
-        .timeout(timeout);
+    // Listening from the start keeps the connection state events flowing,
+    // which Windows drops while nobody listens, and a drop during discovery
+    // is not missed.
+    final states = _LinkStates(_central, id);
     try {
-      await _central.connect(
-        address: id,
-        timeout: timeout.inSeconds < 1 ? 1 : timeout.inSeconds,
-      );
-      await connected;
+      final link = () async {
+        await _central.connect(
+          address: id,
+          timeout: timeout.inSeconds < 1 ? 1 : timeout.inSeconds,
+        );
+        await states.connected;
+      }();
+      // A link that comes up after the deadline is cleared by the next
+      // connect.
+      unawaited(link.then((_) {}, onError: (_) {}));
+      await link.timeout(timeout);
       final services = await _central.discoverServices(id);
       final connection = _FlutterBleCentralConnection(
         _central,
         address,
         id,
+        states,
         {
           for (final service in services)
             DfuUuids.normalize(service.uuid): {
@@ -172,7 +187,7 @@ class FlutterBleCentralTransport extends DfuTransport {
       }
       return connection;
     } on Object {
-      unawaited(connected.then((_) {}, onError: (_) {}));
+      await states.cancel();
       await _disconnectQuietly(id);
       rethrow;
     }
@@ -212,8 +227,8 @@ class FlutterBleCentralTransport extends DfuTransport {
   Future<void> _disconnectQuietly(String id) async {
     try {
       await _central.disconnect(id);
-    } on PlatformException {
-      // Not connected.
+    } on Object {
+      // Not connected; on Linux the device may also be gone from BlueZ.
     }
   }
 
@@ -256,7 +271,10 @@ class FlutterBleCentralTransport extends DfuTransport {
           },
         );
         try {
-          await _central.start(serviceUuids: dfuServices);
+          final state = await _central.start(serviceUuids: dfuServices);
+          if (_notScanning.contains(state)) {
+            listener.addError(StateError('Cannot scan: ${state.name}'));
+          }
         } on Object catch (e) {
           listener.addError(e);
         }
@@ -284,24 +302,56 @@ class FlutterBleCentralTransport extends DfuTransport {
   }
 }
 
+/// The connection state events of one device, from before it connects.
+class _LinkStates {
+  _LinkStates(FlutterBleCentral central, this._id) {
+    _subscription = central.onConnectionStateChanged.listen(_onState);
+  }
+
+  final String _id;
+  late final StreamSubscription<ConnectionStateChange> _subscription;
+  final Completer<void> _connected = Completer();
+  void Function()? _onLost;
+  bool _lost = false;
+
+  /// Completes when the link comes up.
+  Future<void> get connected => _connected.future;
+
+  void _onState(ConnectionStateChange e) {
+    if (e.address != _id) return;
+    if (e.state == GattConnectionState.connected) {
+      if (!_connected.isCompleted) _connected.complete();
+    } else if (e.state == GattConnectionState.disconnected &&
+        _connected.isCompleted) {
+      _lost = true;
+      _onLost?.call();
+    }
+  }
+
+  /// Calls [onLost] once the link drops, at once if it already did.
+  void listen(void Function() onLost) {
+    _onLost = onLost;
+    if (_lost) onLost();
+  }
+
+  Future<void> cancel() => _subscription.cancel();
+}
+
 class _FlutterBleCentralConnection extends DfuConnection {
   _FlutterBleCentralConnection(
     this._central,
     this.address,
     this._id,
+    this._states,
     this.services,
   ) {
-    _stateSubscription = _central.onConnectionStateChanged.listen((e) {
-      if (e.address == _id && e.state == GattConnectionState.disconnected) {
-        _lost();
-      }
-    });
+    _states.listen(_lost);
   }
 
   final FlutterBleCentral _central;
   final String _id;
+  final _LinkStates _states;
   final Completer<void> _disconnected = Completer();
-  late final StreamSubscription<ConnectionStateChange> _stateSubscription;
 
   @override
   final String address;
@@ -315,7 +365,7 @@ class _FlutterBleCentralConnection extends DfuConnection {
   void _lost() {
     if (_disconnected.isCompleted) return;
     _disconnected.complete();
-    unawaited(_stateSubscription.cancel());
+    unawaited(_states.cancel());
     // Windows keeps trying to restore the link until it is disconnected.
     unawaited(
       _central.disconnect(_id).then((_) {}, onError: (Object _) {}),
@@ -324,7 +374,9 @@ class _FlutterBleCentralConnection extends DfuConnection {
 
   Future<void> _settleMtu(Duration settleTime) async {
     final deadline = DateTime.now().add(settleTime);
-    while (await mtu <= 23 && DateTime.now().isBefore(deadline)) {
+    while (!_disconnected.isCompleted &&
+        await mtu <= 23 &&
+        DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
@@ -391,11 +443,11 @@ class _FlutterBleCentralConnection extends DfuConnection {
   Future<void> disconnect() async {
     if (!_disconnected.isCompleted) {
       _disconnected.complete();
-      await _stateSubscription.cancel();
+      await _states.cancel();
     }
     try {
       await _central.disconnect(_id);
-    } on PlatformException {
+    } on Object {
       // Already gone.
     }
   }

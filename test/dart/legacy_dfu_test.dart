@@ -35,13 +35,14 @@ void main() {
   Future<String?> start({
     DartParameters parameters = testParameters,
     int? numberOfPackets,
+    bool forceDfu = false,
   }) =>
       dfu.startDfu(
         address: _address,
         filePath: 'fw.zip',
         name: null,
         fileInAsset: false,
-        forceDfu: false,
+        forceDfu: forceDfu,
         numberOfPackets: numberOfPackets,
         enableUnsafeExperimentalButtonlessServiceInSecureDfu: false,
         androidParameters: const AndroidParameters(),
@@ -177,6 +178,28 @@ void main() {
       controlPointWrites(),
       ['0104', '01', '02', '080a00', '03', '04', '05'],
     );
+  });
+
+  test('takes a device without a version for the bootloader with forceDfu',
+      () async {
+    final legacy = LegacyDfuBootloader(
+      version: 0,
+      supportsExtendedProtocol: false,
+    );
+    final device = bootloader(legacy)
+      ..legacyBootloaderHasDeviceInformation = true;
+    setUpDevices([device]);
+    final image = testImage(DfuImageType.application, 2000);
+    files['fw.zip'] = zipPackage([image]);
+
+    await expectLater(start(), failsWith(DfuErrors.deviceDisconnected));
+    expect(legacy.installed, isEmpty);
+
+    events.clear();
+    await start(forceDfu: true);
+
+    expect(legacy.installed.single.firmware, image.firmware);
+    expect(names(), isNot(contains('onEnablingDfuMode')));
   });
 
   test('resets a bootloader left mid-transfer and starts over', () async {
