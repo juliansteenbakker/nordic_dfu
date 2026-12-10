@@ -9,5 +9,7 @@ import no.nordicsemi.android.dfu.DfuServiceController
 data class DfuProcess(
     val deviceAddress: String,
     val controller: DfuServiceController,
-    val serviceClass: Class<out DfuBaseService>
+    val serviceClass: Class<out DfuBaseService>,
+    /** Set once the DFU reported an event at its own address. */
+    var hasReported: Boolean = false
 )

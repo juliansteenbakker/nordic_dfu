@@ -1,5 +1,6 @@
 package dev.steenbakker.nordicdfu
 
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
@@ -214,9 +215,21 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     private fun getAvailableDfuServiceClass(): Class<out DfuBaseService>? {
+        val running = runningServiceClassNames()
         return DFU_SERVICE_CLASSES.firstOrNull { serviceClass ->
-            activeDfuMap.values.none { it.serviceClass == serviceClass }
+            activeDfuMap.values.none { it.serviceClass == serviceClass } &&
+                serviceClass.name !in running
         }
+    }
+
+    /**
+     * A DFU service keeps running when the Flutter engine that started it is destroyed, so one
+     * started by an earlier engine may still be updating a device this instance knows nothing of.
+     */
+    @Suppress("DEPRECATION") // still returns the app's own services
+    private fun runningServiceClassNames(): Set<String> {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return manager.getRunningServices(Int.MAX_VALUE).map { it.service.className }.toSet()
     }
 
     private fun cancelNotification() {
@@ -261,11 +274,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     /**
-     * True when a scoped listener already covers [reportedAddress]. The DFU library dispatches to
+     * The DFU whose scoped listener already covers [reportedAddress]. The DFU library dispatches to
      * it alongside [fallbackListener], so without this check events would be reported twice.
      */
-    private fun isClaimedByScopedListener(reportedAddress: String): Boolean =
-        scopedListeners.keys.any { original ->
+    private fun claimingDfu(reportedAddress: String): String? =
+        scopedListeners.keys.firstOrNull { original ->
             original.equals(reportedAddress, ignoreCase = true) ||
                 incrementedAddress(original).equals(reportedAddress, ignoreCase = true)
         }
@@ -275,10 +288,14 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * reached for bootloaders using something other than the incremented address, where the only
      * unambiguous attribution is a single running DFU. The attribution is remembered, so it stays
      * stable once another DFU starts; with several already running the event is dropped rather
-     * than risk resolving another device's result.
+     * than risk resolving another device's result. The same goes for a DFU that has not reported
+     * anything itself yet, or while a DFU service this instance did not start is still running.
      */
     private fun resolveUnclaimedAddress(reportedAddress: String): String? {
-        if (isClaimedByScopedListener(reportedAddress)) return null
+        claimingDfu(reportedAddress)?.let { original ->
+            activeDfuMap[original]?.hasReported = true
+            return null
+        }
 
         val key = reportedAddress.uppercase(Locale.US)
 
@@ -298,6 +315,15 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         }
 
         val inFlight = activeDfuMap.keys.first()
+        val process = activeDfuMap.getValue(inFlight)
+        val foreignServiceRunning = runningServiceClassNames().any { running ->
+            running != process.serviceClass.name && DFU_SERVICE_CLASSES.any { it.name == running }
+        }
+        if (!process.hasReported || foreignServiceRunning) {
+            Log.w(TAG, "Dropping DFU callback for unknown address $reportedAddress.")
+            return null
+        }
+
         Log.w(
             TAG,
             "DFU callback reported unknown address $reportedAddress. Its bootloader does not use " +
