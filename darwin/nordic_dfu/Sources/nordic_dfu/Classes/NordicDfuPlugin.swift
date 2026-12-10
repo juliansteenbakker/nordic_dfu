@@ -162,6 +162,11 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
         filePath: String,
         options: DfuOptions,
         result: @escaping FlutterResult) {
+        guard !activeDfuMap.keys.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) else {
+            result(FlutterError(code: "DFU_ALREADY_RUNNING", message: "A DFU is already running for \(address)", details: address))
+            return
+        }
+
         guard let uuid = UUID(uuidString: address) else {
             result(FlutterError(code: "DEVICE_ADDRESS_ERROR", message: "Device address conver to uuid failed", details: "Device uuid \(address) convert to uuid failed"))
             return

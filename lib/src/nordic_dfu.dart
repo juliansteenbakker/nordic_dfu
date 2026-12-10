@@ -84,7 +84,9 @@ class NordicDfu {
     DarwinParameters darwinParameters = const DarwinParameters(),
     DfuEventHandler? dfuEventHandler,
   }) {
-    _eventHandlerMap[address] = DfuEventHandler(
+    // While a DFU runs for this address its handler stays in place, so a second
+    // start that the platform rejects does not take over the running one's events.
+    final handler = DfuEventHandler(
       onDeviceConnected: dfuEventHandler?.onDeviceConnected,
       onDeviceConnecting: dfuEventHandler?.onDeviceConnecting,
       onDeviceDisconnected: dfuEventHandler?.onDeviceDisconnected,
@@ -98,10 +100,12 @@ class NordicDfu {
       onError: dfuEventHandler?.onError,
       onProgressChanged: dfuEventHandler?.onProgressChanged,
     );
+    final isRunning = _eventHandlerMap.containsKey(address);
+    if (!isRunning) _eventHandlerMap[address] = handler;
 
     _ensureEventStreamSetup();
 
-    return _methodChannel.invokeMethod('startDfu', {
+    final result = _methodChannel.invokeMethod<String>('startDfu', {
       'address': address,
       'filePath': filePath,
       'name': name,
@@ -112,6 +116,13 @@ class NordicDfu {
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
       ...androidParameters.toJson(),
       ...darwinParameters.toJson(),
+    });
+    if (isRunning) return result;
+
+    return result.whenComplete(() {
+      if (identical(_eventHandlerMap[address], handler)) {
+        _eventHandlerMap.remove(address);
+      }
     });
   }
 
