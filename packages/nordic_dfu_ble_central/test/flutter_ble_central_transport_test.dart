@@ -28,6 +28,17 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
 
   bool refuseConnection = false;
 
+  /// Completes [connect] only once this completes, when set.
+  Completer<void>? connectGate;
+
+  /// Thrown by [disconnect] for an unknown device, like BlueZ's D-Bus errors.
+  Exception? unknownDeviceError;
+
+  /// Called by [discoverServices].
+  void Function(String address)? onDiscover;
+
+  CentralBluetoothState scanState = CentralBluetoothState.ready;
+
   @override
   Stream<ConnectionStateChange> get onConnectionStateChanged => _states.stream;
 
@@ -45,6 +56,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
     int timeout = 15,
   }) async {
     calls.add('connect $address');
+    await connectGate?.future;
     if (_connections.containsKey(address)) {
       throw PlatformException(code: 'CONNECTION_ERROR');
     }
@@ -79,7 +91,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
     calls.add('disconnect $address');
     final connection = _connections.remove(address);
     if (connection == null) {
-      throw PlatformException(code: 'DISCONNECT_ERROR');
+      throw unknownDeviceError ?? PlatformException(code: 'DISCONNECT_ERROR');
     }
     await connection.disconnect();
   }
@@ -88,7 +100,13 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
       _connections[address] ?? (throw PlatformException(code: 'NOT_CONNECTED'));
 
   @override
-  Future<List<GattService>> discoverServices(String address) async => [
+  Future<List<GattService>> discoverServices(String address) async {
+    onDiscover?.call(address);
+    await pumpEventQueue();
+    return _services(address);
+  }
+
+  List<GattService> _services(String address) => [
         for (final MapEntry(key: service, value: characteristics)
             in _connection(address).services.entries)
           GattService(
@@ -163,6 +181,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
     List<String>? serviceUuids,
   }) async {
     calls.add('start ${serviceUuids?.join(',')}');
+    if (scanState != CentralBluetoothState.ready) return scanState;
     _scanning = _devices.scan(serviceUuids: serviceUuids ?? []).listen(
           (r) => _scan.add(
             ScanResult(
@@ -233,6 +252,70 @@ void main() {
       'connect $_address',
       'disconnect $_address',
     ]);
+  });
+
+  test('connect ignores any error clearing a stale link', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..unknownDeviceError = Exception('org.bluez.Error.UnknownObject');
+    final transport = FlutterBleCentralTransport(
+      central: central,
+      mtuSettleTime: Duration.zero,
+    );
+
+    final connection = await transport.connect(
+      _address,
+      timeout: const Duration(seconds: 1),
+    );
+    expect(central.calls, ['disconnect $_address', 'connect $_address']);
+    await connection.disconnect();
+    await connection.disconnect();
+  });
+
+  test('connect gives up when connecting itself takes too long', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..connectGate = Completer();
+    final transport = FlutterBleCentralTransport(central: central);
+
+    await expectLater(
+      transport.connect(_address, timeout: const Duration(milliseconds: 50)),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(central.calls.last, 'disconnect $_address');
+    // Connecting completes late; nothing is left to fail unobserved.
+    central.connectGate!.complete();
+    await pumpEventQueue();
+  });
+
+  test('sees the link drop during service discovery', () async {
+    final device = SimulatedDfuDevice(address: _address, buttonless: null);
+    final central = _SimulatedCentral(FakeDfuTransport([device]))
+      ..onDiscover = (_) => device.dropConnection();
+    final transport = FlutterBleCentralTransport(
+      central: central,
+      mtuSettleTime: Duration.zero,
+    );
+
+    final connection = await transport.connect(
+      _address,
+      timeout: const Duration(seconds: 1),
+    );
+    await expectLater(
+      connection.disconnected.timeout(const Duration(seconds: 1)),
+      completes,
+    );
+  });
+
+  test('scan fails when Bluetooth is off', () async {
+    final central = _SimulatedCentral(FakeDfuTransport([]))
+      ..scanState = CentralBluetoothState.turnedOff;
+    final transport = FlutterBleCentralTransport(central: central);
+
+    await expectLater(
+      transport.scan(serviceUuids: [DfuUuids.secureService]).first,
+      throwsStateError,
+    );
   });
 
   test('updates a device through buttonless DFU', () async {
