@@ -19,11 +19,16 @@ void main() {
   late StreamSubscription<DfuPlatformEvent> subscription;
   late Map<String, Uint8List> files;
 
-  void setUpDevices(List<SimulatedDfuDevice> devices) {
-    transport = FakeDfuTransport(devices);
+  void setUpDevices(
+    List<SimulatedDfuDevice> devices, {
+    FakeDfuTransport? fakeTransport,
+    DfuFileReader? readFile,
+  }) {
+    transport = fakeTransport ?? FakeDfuTransport(devices);
     dfu = DartNordicDfu(
       transport: transport,
-      readFile: (path) async => files[path] ?? (throw StateError('missing')),
+      readFile: readFile ??
+          (path) async => files[path] ?? (throw StateError('missing')),
       retryDelay: Duration.zero,
     );
     events = [];
@@ -193,6 +198,42 @@ void main() {
         .map((e) => '${e.values!['currentPart']}/${e.values!['partsTotal']}')
         .toSet();
     expect(parts, {'1/1'});
+  });
+
+  test('does not skip the system part when creating its object fails',
+      () async {
+    final device = SimulatedDfuDevice(
+      address: _address,
+      bootloader: SecureDfuBootloader(maxCommandSize: 40),
+    );
+    setUpDevices([device]);
+    final small = testImage(DfuImageType.softdeviceBootloader, 9000, seed: 2);
+    final system = DfuImage(
+      type: small.type,
+      firmware: small.firmware,
+      initPacket:
+          Uint8List.fromList([...small.initPacket!, ...List.filled(32, 0)]),
+    );
+    files['fw.zip'] = zipPackage([
+      system,
+      testImage(DfuImageType.application, 5000, seed: 3),
+    ]);
+
+    await expectLater(start(), failsWith(DfuErrors.remoteSecure | 0x04));
+    expect(device.bootloader.installed, isEmpty);
+  });
+
+  test('waits before the first data object even without a delay', () async {
+    setUpDevices([SimulatedDfuDevice(address: _address, buttonless: null)]);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    final stopwatch = Stopwatch()..start();
+    await start();
+
+    expect(
+      stopwatch.elapsed,
+      greaterThanOrEqualTo(const Duration(milliseconds: 400)),
+    );
   });
 
   test('keeps the bootloader address between images it does not see', () async {
@@ -390,6 +431,77 @@ void main() {
     expect(sent, lessThan(image.firmware.length ~/ 2 + 4096));
   });
 
+  test('aborts while waiting for the bootloader to reboot', () async {
+    setUpDevices([SimulatedDfuDevice(address: _address)]);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    final first = start(
+      parameters: const DartParameters(
+        dataObjectPreparationDelay: Duration.zero,
+        scanTimeout: Duration(seconds: 30),
+        rebootTime: Duration(seconds: 30),
+      ),
+    );
+    await dfu.events.firstWhere((e) => e.name == 'onEnablingDfuMode');
+    // Past the jump, in the wait for the reboot.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await dfu.abortDfu(address: _address);
+
+    await expectLater(
+      first.timeout(const Duration(seconds: 5)),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'DFU_ABORTED'),
+      ),
+    );
+  });
+
+  test('aborts while connecting', () async {
+    final device = SimulatedDfuDevice(address: _address, buttonless: null);
+    final hanging = _HangingTransport([device]);
+    setUpDevices([], fakeTransport: hanging);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    final first = start();
+    await dfu.events.firstWhere((e) => e.name == 'onDeviceConnecting');
+    await Future<void>.delayed(Duration.zero);
+    await dfu.abortDfu(address: _address);
+
+    await expectLater(
+      first.timeout(const Duration(seconds: 5)),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'DFU_ABORTED'),
+      ),
+    );
+    // The connection that completes late is closed again.
+    hanging.release.complete();
+    await expectLater(
+      hanging.connected.future
+          .then((c) => c.disconnected)
+          .timeout(const Duration(seconds: 1)),
+      completes,
+    );
+  });
+
+  test('aborts while the firmware file is read', () async {
+    final device = SimulatedDfuDevice(address: _address, buttonless: null);
+    final file = Completer<Uint8List>();
+    setUpDevices([device], readFile: (_) => file.future);
+
+    final first = start();
+    await Future<void>.delayed(Duration.zero);
+    await dfu.abortDfu(address: _address);
+    file.complete(zipPackage([testImage(DfuImageType.application, 3000)]));
+
+    await expectLater(
+      first,
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'DFU_ABORTED'),
+      ),
+    );
+    expect(names(), ['onDfuAborted']);
+    expect(device.connectionCount, 0);
+  });
+
   test('refuses a second update of the same device', () async {
     setUpDevices([SimulatedDfuDevice(address: _address, buttonless: null)]);
     files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 5000)]);
@@ -420,4 +532,23 @@ void main() {
     await expectLater(start(), failsWith(DfuErrors.fileInvalid));
     expect(names().last, 'onError');
   });
+}
+
+/// A transport whose connections complete only once [release] completes.
+class _HangingTransport extends FakeDfuTransport {
+  _HangingTransport(super.devices);
+
+  final Completer<void> release = Completer();
+  final Completer<DfuConnection> connected = Completer();
+
+  @override
+  Future<DfuConnection> connect(
+    String address, {
+    required Duration timeout,
+  }) async {
+    await release.future;
+    final connection = await super.connect(address, timeout: timeout);
+    connected.complete(connection);
+    return connection;
+  }
 }

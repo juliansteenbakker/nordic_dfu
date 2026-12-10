@@ -23,6 +23,7 @@ const _statusOperationNotPermitted = 0x08;
 const _statusExtendedError = 0x0B;
 
 const _maxAttempts = 3;
+const _firstObjectDelay = Duration(milliseconds: 400);
 const _responseTimeout = Duration(seconds: 15);
 // A receipt that never comes means the counts drifted apart; the checksum at
 // the end of the object still catches any lost bytes.
@@ -76,7 +77,8 @@ class SecureDfu {
   /// Packet receipt notification interval; 0 disables receipts.
   int packetsBeforeReceipt;
 
-  /// Delay after creating each data object.
+  /// Delay after creating each data object; when zero, only the first
+  /// object waits, 400 ms.
   final Duration objectDelay;
 
   /// Checked between packets; aborting also drops the connection.
@@ -157,7 +159,11 @@ class SecureDfu {
     }
 
     // Executing twice is harmless; not executing it is not.
-    await _request([_opExecute]);
+    try {
+      await _request([_opExecute]);
+    } on DfuRemoteException catch (e) {
+      throw DfuInitPacketRejectedException(e.kind, e.status, e.message);
+    }
   }
 
   /// Sends [firmware] in data objects and executes each; the last execute
@@ -186,6 +192,7 @@ class SecureDfu {
     var objectStart = 0;
     var objectStartCrc = 0;
     var resumeAt = -1;
+    var created = false;
 
     if (offset > 0 && offset <= firmware.length) {
       var executed = offset ~/ maxSize * maxSize;
@@ -229,7 +236,10 @@ class SecureDfu {
           ]);
           if (objectDelay > Duration.zero) {
             await Future<void>.delayed(objectDelay);
+          } else if (!created) {
+            await Future<void>.delayed(_firstObjectDelay);
           }
+          created = true;
           from = objectStart;
         }
 

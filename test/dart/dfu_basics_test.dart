@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_dfu/nordic_dfu_platform_interface.dart';
 import 'package:nordic_dfu/src/dart/crc32.dart';
+import 'package:nordic_dfu/src/dart/dfu_responses.dart';
 
 import 'dfu_test_utils.dart';
 
@@ -15,6 +17,11 @@ class _Transport extends DfuTransport {
   @override
   Stream<DfuScanResult> scan({required List<String> serviceUuids}) =>
       const Stream.empty();
+}
+
+class _Connection extends Fake implements DfuConnection {
+  @override
+  final Future<void> disconnected = Completer<void>().future;
 }
 
 void main() {
@@ -36,6 +43,23 @@ void main() {
       expect(transport.bootloaderAddress(address), bootloader);
     });
     expect(transport.bootloaderAddress('some-web-id'), isNull);
+  });
+
+  test('DfuResponses fails a pending wait on a notification error', () async {
+    final values = StreamController<Uint8List>();
+    final responses = DfuResponses(values.stream, _Connection());
+
+    final next = responses.next(const Duration(seconds: 5));
+    values.addError(StateError('notifications failed'));
+    await expectLater(next, throwsStateError);
+
+    values.addError(StateError('again'));
+    await Future<void>.delayed(Duration.zero);
+    await expectLater(
+      responses.next(const Duration(seconds: 5)),
+      throwsStateError,
+    );
+    await responses.close();
   });
 
   test('normalize expands short UUIDs', () {

@@ -70,6 +70,7 @@ class DfuProcess {
   bool _started = false;
   bool _aborted = false;
   bool _legacyJumped = false;
+  final Completer<void> _abortRequested = Completer();
   DfuConnection? _connection;
   Completer<DfuScanResult?>? _scan;
 
@@ -108,8 +109,7 @@ class DfuProcess {
           log?.call('Disconnected, retrying ($retries/'
               '${parameters.numberOfRetries})');
           emit('onDeviceDisconnected');
-          await Future<void>.delayed(retryDelay);
-          if (_aborted) throw const DfuAbortedException();
+          await _pause(retryDelay);
           continue;
         }
         throw error;
@@ -124,10 +124,24 @@ class DfuProcess {
   /// reset and starts over.
   void abort() {
     _aborted = true;
+    if (!_abortRequested.isCompleted) _abortRequested.complete();
     final scan = _scan;
     if (scan != null && !scan.isCompleted) scan.complete(null);
     unawaited(_connection?.disconnect().catchError((_) {}));
   }
+
+  /// Completes with [future], or throws [DfuAbortedException] as soon as
+  /// [abort] is called.
+  Future<T> _unlessAborted<T>(Future<T> future) {
+    if (_aborted) return Future.error(const DfuAbortedException());
+    return Future.any([
+      future,
+      _abortRequested.future.then<T>((_) => throw const DfuAbortedException()),
+    ]);
+  }
+
+  Future<void> _pause(Duration duration) =>
+      _unlessAborted(Future<void>.delayed(duration));
 
   Future<Exception> _translate(Object e) async {
     if (_aborted) return const DfuAbortedException();
@@ -245,24 +259,26 @@ class DfuProcess {
     Object? lastError;
     for (var attempt = 1; attempt <= 3; attempt++) {
       if (_aborted) throw const DfuAbortedException();
+      final pending = transport.connect(
+        address,
+        timeout: parameters.connectionTimeout,
+      );
       try {
-        final connection = await transport.connect(
-          address,
-          timeout: parameters.connectionTimeout,
-        );
+        final connection = await _unlessAborted(pending);
         _connection = connection;
-        if (_aborted) {
-          await connection.disconnect();
-          throw const DfuAbortedException();
-        }
+        if (_aborted) throw const DfuAbortedException();
         emit('onDeviceConnected');
         return connection;
       } on DfuAbortedException {
+        // A connection that completes after the abort is not used.
+        unawaited(
+          pending.then((c) => c.disconnect()).then((_) {}, onError: (_) {}),
+        );
         rethrow;
       } on Object catch (e) {
         lastError = e;
         log?.call('Connection attempt $attempt failed: $e');
-        if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 1));
+        if (attempt < 3) await _pause(const Duration(seconds: 1));
       }
     }
     throw DfuException(
@@ -302,7 +318,7 @@ class DfuProcess {
             init,
             allowResume: !parameters.disableResume,
           );
-        } on DfuRemoteException catch (e) {
+        } on DfuInitPacketRejectedException catch (e) {
           // The SoftDevice and bootloader may already be up to date, in which
           // case the bootloader refuses them; the application may still fit.
           final application = package.images
@@ -393,8 +409,9 @@ class DfuProcess {
     String service = DfuUuids.secureService,
   }) async {
     if (parameters.rebootTime > Duration.zero) {
-      await Future<void>.delayed(parameters.rebootTime);
+      await _pause(parameters.rebootTime);
     }
+    if (_aborted) throw const DfuAbortedException();
     if (!newAddressExpected) return previous;
 
     final incremented = transport.bootloaderAddress(previous);
