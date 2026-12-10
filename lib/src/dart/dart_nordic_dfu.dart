@@ -91,6 +91,7 @@ class DartNordicDfu extends NordicDfuPlatform {
     final result = await startDfuWithData(
       address: address,
       data: bytes,
+      forceDfu: forceDfu,
       numberOfPackets: numberOfPackets,
       enableUnsafeExperimentalButtonlessServiceInSecureDfu:
           enableUnsafeExperimentalButtonlessServiceInSecureDfu,
@@ -103,6 +104,7 @@ class DartNordicDfu extends NordicDfuPlatform {
   Future<String?> startDfuWithData({
     required String address,
     required Uint8List data,
+    bool forceDfu = false,
     int? numberOfPackets,
     bool enableUnsafeExperimentalButtonlessServiceInSecureDfu = false,
     DartParameters dartParameters = const DartParameters(),
@@ -121,6 +123,7 @@ class DartNordicDfu extends NordicDfuPlatform {
         numberOfPackets: numberOfPackets,
         allowExperimentalButtonless:
             enableUnsafeExperimentalButtonlessServiceInSecureDfu,
+        forceDfu: forceDfu,
         emit: emit,
         log: log == null ? null : (message) => log!(address, message),
         retryDelay: retryDelay,

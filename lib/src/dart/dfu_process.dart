@@ -29,6 +29,7 @@ class DfuProcess {
     this.parameters = const DartParameters(),
     int? numberOfPackets,
     this.allowExperimentalButtonless = false,
+    this.forceDfu = false,
     this.log,
     this.retryDelay = const Duration(seconds: 1),
     Random? random,
@@ -54,6 +55,10 @@ class DfuProcess {
 
   /// Whether to use the experimental buttonless service of SDK 12.
   final bool allowExperimentalButtonless;
+
+  /// Whether a Legacy DFU device without a DFU Version is taken for its
+  /// bootloader even when it serves other services too.
+  final bool forceDfu;
 
   /// Receives log messages.
   final void Function(String message)? log;
@@ -216,7 +221,7 @@ class DfuProcess {
         // and has no version to tell it apart.
         final scan =
             version == 0 || parameters.forceScanningForNewAddressInLegacyDfu;
-        if (isLegacyApplication(connection, version)) {
+        if (isLegacyApplication(connection, version, forceDfu: forceDfu)) {
           if (_legacyJumped) {
             await connection.disconnect();
             throw const DfuException(

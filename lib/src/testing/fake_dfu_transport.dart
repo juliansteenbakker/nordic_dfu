@@ -77,6 +77,9 @@ class SimulatedDfuDevice {
   /// its bootloader.
   bool ignoresLegacyJump = false;
 
+  /// Whether the Legacy DFU bootloader serves Device Information too.
+  bool legacyBootloaderHasDeviceInformation = false;
+
   /// Delay before the device advertises again after a reset.
   Duration rebootDelay = const Duration(milliseconds: 20);
 
@@ -109,7 +112,7 @@ class SimulatedDfuDevice {
           DfuUuids.legacyPacket,
           if (!inBootloader || legacy.version != 0) DfuUuids.legacyVersion,
         },
-      if (!inBootloader)
+      if (!inBootloader || legacyBootloaderHasDeviceInformation)
         '0000180a-0000-1000-8000-00805f9b34fb': {
           '00002a29-0000-1000-8000-00805f9b34fb',
         },
