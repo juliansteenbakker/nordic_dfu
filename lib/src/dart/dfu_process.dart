@@ -104,8 +104,7 @@ class DfuProcess {
         if (error is LegacyDfuRestartException && restarts < 3) {
           restarts++;
           log?.call('Restarting the transfer');
-          await Future<void>.delayed(retryDelay);
-          if (_aborted) throw const DfuAbortedException();
+          await _pause(retryDelay);
           continue;
         }
         if (error is DfuDisconnectedException &&
