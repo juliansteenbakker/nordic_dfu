@@ -81,9 +81,14 @@ Future<int> readLegacyDfuVersion(DfuConnection connection) async {
 
 /// Whether [connection] is to an application rather than a Legacy DFU
 /// bootloader, following Android-DFU-Library's `LegacyButtonlessDfuImpl`.
-bool isLegacyApplication(DfuConnection connection, int version) {
+/// With [forceDfu] a device without a version is taken for a bootloader.
+bool isLegacyApplication(
+  DfuConnection connection,
+  int version, {
+  bool forceDfu = false,
+}) {
   if (version == 1) return true;
-  if (version != 0) return false;
+  if (version != 0 || forceDfu) return false;
   // A bootloader before SDK 7 has no version, and serves nothing but DFU.
   const ignored = {
     '00001800-0000-1000-8000-00805f9b34fb',

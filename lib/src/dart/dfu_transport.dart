@@ -60,6 +60,9 @@ abstract class DfuTransport {
 }
 
 /// An open connection to a device.
+///
+/// The engine puts no timeout on GATT operations: once the link drops, every
+/// pending operation must fail rather than wait.
 abstract class DfuConnection {
   /// The address this connection was opened to.
   String get address;
