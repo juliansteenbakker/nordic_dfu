@@ -35,8 +35,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     /** Bootloader address -> original address, learned at runtime by [fallbackListener]. */
     private val addressAliases: MutableMap<String, String> = mutableMapOf()
 
-    /** Every address form of recently finished processes, so late events are not re-attributed. */
-    private val recentlyFinished: MutableSet<String> = LinkedHashSet()
+    /**
+     * Every address form of recently finished processes, so late events are not re-attributed,
+     * mapped to the original address it belonged to.
+     */
+    private val recentlyFinished: MutableMap<String, String> = LinkedHashMap()
 
     private var fallbackListenerRegistered = false
 
@@ -117,6 +120,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         }
 
         warnAboutAdjacentAddress(config.address)
+
+        // A retry of the same device may use the bootloader address its last run did.
+        recentlyFinished.values.removeAll { it.equals(config.address, ignoreCase = true) }
 
         // Registers under both this address and the incremented one, so the listener keeps
         // receiving events after the device reboots into its bootloader.
@@ -286,7 +292,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             if (activeDfuMap.containsKey(original)) return original
         }
 
-        if (recentlyFinished.contains(key)) return null
+        if (recentlyFinished.containsKey(key)) return null
 
         if (activeDfuMap.size != 1) {
             Log.w(
@@ -317,22 +323,22 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Remember every form this address could still arrive as, so a late event is dropped
         // instead of being attributed to whichever DFU runs next.
-        rememberFinished(originalAddress.uppercase(Locale.US))
-        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US))
+        rememberFinished(originalAddress.uppercase(Locale.US), originalAddress)
+        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US), originalAddress)
         addressAliases.entries
             .filter { it.value.equals(originalAddress, ignoreCase = true) }
             .map { it.key }
             .forEach {
-                rememberFinished(it)
+                rememberFinished(it, originalAddress)
                 addressAliases.remove(it)
             }
     }
 
-    private fun rememberFinished(address: String) {
+    private fun rememberFinished(address: String, originalAddress: String) {
         recentlyFinished.remove(address) // re-insert so it counts as the most recent entry
-        recentlyFinished.add(address)
+        recentlyFinished[address] = originalAddress
         while (recentlyFinished.size > RECENTLY_FINISHED_LIMIT) {
-            recentlyFinished.remove(recentlyFinished.first())
+            recentlyFinished.remove(recentlyFinished.keys.first())
         }
     }
 
