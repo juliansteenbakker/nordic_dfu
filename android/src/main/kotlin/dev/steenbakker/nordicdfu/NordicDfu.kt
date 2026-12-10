@@ -65,8 +65,8 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * @return true if started successfully, false otherwise
      */
     fun startDfu(config: DfuConfig): Result<Unit> = runCatching {
-        // The DFU library throws on a malformed address, and starting the service can fail too.
-        // Both are reported through the returned Result, so no exception reaches the method channel.
+        // Starting the service can throw, for example when no slot is free. This is reported
+        // through the returned Result, so no exception reaches the method channel.
         try {
             start(config)
         } catch (throwable: Throwable) {
@@ -76,7 +76,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     private fun start(config: DfuConfig) {
-        val starter = DfuServiceInitiator(config.address).setZip(config.filePath)
+        // Android only accepts upper case addresses. Callbacks keep the caller's form.
+        val deviceAddress = config.address.uppercase(Locale.US)
+        val starter = DfuServiceInitiator(deviceAddress).setZip(config.filePath)
 
         // Configure DFU service initiator
         config.name?.let { starter.setDeviceName(it) }
@@ -122,7 +124,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         // receiving events after the device reboots into its bootloader.
         val scopedListener = ScopedDfuProgressListener(config.address)
         scopedListeners[config.address] = scopedListener
-        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, config.address)
+        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, deviceAddress)
 
         if (!fallbackListenerRegistered) {
             DfuServiceListenerHelper.registerProgressListener(context, fallbackListener)

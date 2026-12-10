@@ -1,6 +1,10 @@
 package dev.steenbakker.nordicdfu
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.FlutterPlugin.FlutterPluginBinding
@@ -96,6 +100,19 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
         if (fileInAsset == null) fileInAsset = false
         if (address == null || filePath == null) {
             result.error("ABNORMAL_PARAMETER", "address and filePath are required", null)
+            return
+        }
+        // The DFU service looks the device up with this address on its own thread, where an
+        // invalid address or a missing permission would crash the app instead of failing the DFU.
+        if (!BluetoothAdapter.checkBluetoothAddress(address.uppercase(Locale.US))) {
+            result.error("DEVICE_ADDRESS_ERROR", "Not a valid Bluetooth address: $address", address)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            mContext!!.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            result.error("PERMISSION_DENIED", "BLUETOOTH_CONNECT permission has not been granted", null)
             return
         }
 
