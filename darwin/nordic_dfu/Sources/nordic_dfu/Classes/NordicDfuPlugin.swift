@@ -93,6 +93,13 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
             return
         }
 
+        for key in ["numberOfPackets", "packetReceiptNotificationParameter"] {
+            if let value = arguments[key], !(value is NSNull), value as? UInt16 == nil {
+                result(FlutterError(code: "ABNORMAL_PARAMETER", message: "\(key) must be between 0 and 65535", details: "\(value)"))
+                return
+            }
+        }
+
         let options = DfuOptions(arguments: arguments)
 
         let fileInAsset = (arguments["fileInAsset"] as? Bool) ?? false
