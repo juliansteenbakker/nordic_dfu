@@ -8,8 +8,8 @@ Working notes on adding Windows (then Linux and web) to `nordic_dfu`. Started
 | Step | State |
 |---|---|
 | 1. Platform interface refactor (no behaviour change) | done, branch `refactor/platform-interface` |
-| 2. Pure-Dart DFU engine: package parsing + Secure DFU, fake bootloader tests | not started |
-| 3. Buttonless (with/without bonds), multi-image packages | not started |
+| 2. Pure-Dart DFU engine: package parsing + Secure DFU, fake bootloader tests | done, branch `feat/dart-dfu-engine` |
+| 3. Buttonless (with/without bonds), multi-image packages | done, branch `feat/dart-dfu-engine` |
 | 4. `flutter_ble_central` transport adapter, Windows hardware tests | not started |
 | 5. `flutter_ble_central` gaps (MTU event, bond state, connection priority) | not started |
 | 6. Linux, then web | not started |
