@@ -28,6 +28,13 @@ For more info about the DFU process, see: [Resources](#resources)
 
 You can pass an absolute file path or asset file to `NordicDfu`
 
+The device address is the MAC address on Android, and the peripheral identifier UUID
+(`CBPeripheral.identifier`, for example `E621E1F8-C36C-495A-93FC-0C247A3E6E5F`) on iOS and macOS,
+where apps never see the MAC address. Use the identifier your BLE scanning plugin reports, such as
+`remoteId` in flutter_blue_plus. On iOS and macOS the device must also have been discovered by the
+system before, for example by a scan in your app; otherwise `startDfu` fails with error `203`,
+"Could not obtain peripheral instance".
+
 ##### Use absolute file path
 
 ```dart
@@ -96,7 +103,11 @@ The file does not need a `.zip` extension. Firmware downloaded to a temporary fi
 | `FILE_NOT_FOUND` | The path or asset does not exist. The details field carries the path that was checked. |
 | `INVALID_FIRMWARE` | The file exists but is not a valid Distribution packet. The details field carries the reason from the DFU library, for example a missing `manifest.json`. |
 | `ABNORMAL_PARAMETER` | `address` or `filePath` was missing from the call. |
-| `DFU_START_ERROR` | The DFU library refused to start, for example on a malformed device address. |
+| `DEVICE_ADDRESS_ERROR` | `address` is not a valid device address: a MAC address on Android, a peripheral identifier UUID on iOS and macOS. |
+| `DFU_START_ERROR` | Android only: the DFU library refused to start. |
+| `PERMISSION_DENIED` | Android 12 and newer only: the `BLUETOOTH_CONNECT` permission has not been granted. |
+| `DFU_ALREADY_RUNNING` | A DFU is already running for this address. The running update is not affected. The address stays busy until that DFU reports `onDfuCompleted`, `onDfuAborted` or `onError`; if the DFU service stops without reporting any of them, the address stays busy until the app restarts. |
+| `ADJACENT_DFU_RUNNING` | Android only: a DFU is running for a device with an adjacent address (`…:46` and `…:47`), see [Android](#android). The details field carries that address. |
 
 On Android, assets are copied into the app's cache directory before the update and the copy is
 deleted once the DFU finishes, fails, or is aborted.
@@ -150,6 +161,25 @@ Previously the plugin declared `BLUETOOTH_SCAN`, `ACCESS_FINE_LOCATION` and
 up). If your app relies on those and does not declare them itself, add them as shown above, or
 scanning stops working after upgrading. Apps that were fighting the old declarations with
 `tools:maxSdkVersion` or `tools:node="remove"` can delete those workarounds.
+
+## iOS and macOS setup
+
+Add a Bluetooth usage description to your app's `Info.plist` (`ios/Runner/Info.plist` and
+`macos/Runner/Info.plist`). Without it the system terminates the app as soon as the plugin starts
+using Bluetooth:
+
+```xml
+<key>NSBluetoothAlwaysUsageDescription</key>
+<string>This app uses Bluetooth to update the firmware of your device.</string>
+```
+
+Sandboxed macOS apps also need the Bluetooth entitlement in both
+`macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`:
+
+```xml
+<key>com.apple.security.device.bluetooth</key>
+<true/>
+```
 
 ## Windows, Linux and web
 
@@ -208,7 +238,7 @@ Available from version 7.0.0
 - ✅ Callbacks set in `startDfu`  are called independently for each device.
 - ✅ All active DFU processes can be aborted using the `abortDfu` method without an `address`.
 - ❌ DFU processes cannot be individually aborted using the `abortDfu` method with an `address` due to current limitations in the underlying [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library).
-- ⚠️ Devices with adjacent addresses (`…:46` and `…:47`) should be updated one after another. A device in bootloader mode advertises with its address incremented by one, so the [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library) cannot tell such a pair apart and may report their events against the wrong device. A warning is logged when this is detected.
+- ⚠️ Devices with adjacent addresses (`…:46` and `…:47`) should be updated one after another. A device in bootloader mode advertises with its address incremented by one, so the [Android-DFU-Library](https://github.com/NordicSemiconductor/Android-DFU-Library) cannot tell such a pair apart. `startDfu` therefore refuses the second one with `ADJACENT_DFU_RUNNING`.
 
 ## Address Mapping
 

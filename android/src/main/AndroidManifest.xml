@@ -40,5 +40,9 @@
             android:exported="false"/>
         <!-- more service classes can be added here to support more parallel DFU processes.
              make sure to also update DFU_SERVICE_CLASSES in NordicDfuPlugin.kt -->
+        <!-- Opened by tapping the DFU notification; brings the app to the front. -->
+        <activity android:name=".NotificationActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay"/>
     </application>
 </manifest>
