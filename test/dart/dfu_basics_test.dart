@@ -85,6 +85,37 @@ void main() {
   });
 
   group('DfuPackage.fromZip', () {
+    test('reads the SoftDevice and bootloader sizes', () {
+      final system = testImage(DfuImageType.softdeviceBootloader, 50);
+      Map<String, Object?> manifest(Map<String, Object?> sizes) => {
+            'manifest': {
+              'softdevice_bootloader': {
+                'bin_file': 'softdevice_bootloader.bin',
+                'dat_file': 'softdevice_bootloader.dat',
+                ...sizes,
+              },
+            },
+          };
+
+      final legacy = DfuPackage.fromZip(
+        zipPackage(
+          [system],
+          manifest: manifest({'sd_size': 30, 'bl_size': 20}),
+        ),
+      ).images.single;
+      final secure = DfuPackage.fromZip(
+        zipPackage(
+          [system],
+          manifest: manifest({
+            'info_read_only_metadata': {'sd_size': 31, 'bl_size': 19},
+          }),
+        ),
+      ).images.single;
+
+      expect((legacy.softDeviceSize, legacy.bootloaderSize), (30, 20));
+      expect((secure.softDeviceSize, secure.bootloaderSize), (31, 19));
+    });
+
     test('orders SoftDevice and bootloader before the application', () {
       final application = testImage(DfuImageType.application, 100);
       final system = testImage(DfuImageType.softdeviceBootloader, 50);

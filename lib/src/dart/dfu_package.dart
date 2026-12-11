@@ -31,6 +31,8 @@ class DfuImage {
     required this.type,
     required this.firmware,
     this.initPacket,
+    this.softDeviceSize,
+    this.bootloaderSize,
   });
 
   /// What this image updates.
@@ -41,6 +43,14 @@ class DfuImage {
 
   /// The firmware (`.bin`).
   final Uint8List firmware;
+
+  /// For [DfuImageType.softdeviceBootloader], the size of the SoftDevice at
+  /// the start of [firmware]. Legacy DFU needs it; Secure DFU does not.
+  final int? softDeviceSize;
+
+  /// For [DfuImageType.softdeviceBootloader], the size of the bootloader
+  /// that follows the SoftDevice.
+  final int? bootloaderSize;
 }
 
 /// A DFU package, as `nrfutil pkg generate` builds it.
@@ -126,8 +136,23 @@ class DfuPackage {
       if (firmware.isEmpty) {
         throw DfuException(DfuErrors.fileInvalid, '$binName is empty');
       }
+      // Legacy packages list the sizes in the entry, Secure ones in its
+      // info_read_only_metadata.
+      final metadata = entry['info_read_only_metadata'];
+      int? size(String key) => switch ((entry[key], metadata)) {
+            (final int value, _) => value,
+            (_, final Map<String, dynamic> info) when info[key] is int =>
+              info[key] as int,
+            _ => null,
+          };
       images.add(
-        DfuImage(type: type, firmware: firmware, initPacket: initPacket),
+        DfuImage(
+          type: type,
+          firmware: firmware,
+          initPacket: initPacket,
+          softDeviceSize: size('sd_size'),
+          bootloaderSize: size('bl_size'),
+        ),
       );
     }
 

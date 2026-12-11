@@ -31,14 +31,13 @@ Depending on it brings `flutter_ble_central` into your app on those platforms as
 
 ## What works
 
-- Secure DFU, from the nRF5 SDK 12 on.
+- Secure DFU, from the nRF5 SDK 12 on, and Legacy DFU for older bootloaders. A Legacy DFU
+  update that is interrupted starts over rather than resuming.
 - Buttonless DFU with and without bond sharing. With bond sharing, pair the device in Windows
   first. The experimental buttonless service of SDK 12 is used when
   `enableUnsafeExperimentalButtonlessServiceInSecureDfu` is set.
 - Packages with a SoftDevice and bootloader as well as an application.
 - Resuming an update that was interrupted, and retrying after a disconnection.
-
-Legacy DFU (SDK 11 and older) is not supported yet.
 
 ## Notes
 

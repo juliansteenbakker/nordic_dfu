@@ -6,6 +6,7 @@ import 'package:nordic_dfu/src/dart/dfu_exception.dart';
 import 'package:nordic_dfu/src/dart/dfu_package.dart';
 import 'package:nordic_dfu/src/dart/dfu_transport.dart';
 import 'package:nordic_dfu/src/dart/dfu_uuids.dart';
+import 'package:nordic_dfu/src/dart/legacy_dfu.dart';
 import 'package:nordic_dfu/src/dart/secure_dfu.dart';
 import 'package:nordic_dfu/src/parameters/dart_parameters.dart';
 
@@ -28,6 +29,7 @@ class DfuProcess {
     this.parameters = const DartParameters(),
     int? numberOfPackets,
     this.allowExperimentalButtonless = false,
+    this.forceDfu = false,
     this.log,
     this.retryDelay = const Duration(seconds: 1),
     Random? random,
@@ -54,6 +56,10 @@ class DfuProcess {
   /// Whether to use the experimental buttonless service of SDK 12.
   final bool allowExperimentalButtonless;
 
+  /// Whether a Legacy DFU device without a DFU Version is taken for its
+  /// bootloader even when it serves other services too.
+  final bool forceDfu;
+
   /// Receives log messages.
   final void Function(String message)? log;
 
@@ -68,6 +74,7 @@ class DfuProcess {
   int _skipped = 0;
   bool _started = false;
   bool _aborted = false;
+  bool _legacyJumped = false;
   final Completer<void> _abortRequested = Completer();
   DfuConnection? _connection;
   Completer<DfuScanResult?>? _scan;
@@ -84,6 +91,8 @@ class DfuProcess {
   /// [DfuAbortedException] when [abort] was called.
   Future<void> run() async {
     var retries = 0;
+    var restarts = 0;
+    var restartedImage = _image;
     while (true) {
       try {
         await _runOnce();
@@ -92,6 +101,24 @@ class DfuProcess {
         final error = await _translate(e);
         if (error is DfuAbortedException) throw error;
         await _connection?.disconnect().catchError((_) {});
+        // A planned restart is not a lost connection, but is limited too.
+        if (error is LegacyDfuRestartException) {
+          if (_image != restartedImage) {
+            restarts = 0;
+            restartedImage = _image;
+          }
+          if (restarts == 3) {
+            throw DfuRemoteException(
+              DfuErrors.remoteLegacy,
+              legacyStatusInvalidState,
+              'The bootloader stayed in an invalid state after resets',
+            );
+          }
+          restarts++;
+          log?.call('Restarting the transfer');
+          await _pause(retryDelay);
+          continue;
+        }
         if (error is DfuDisconnectedException &&
             retries < parameters.numberOfRetries) {
           retries++;
@@ -108,8 +135,9 @@ class DfuProcess {
 
   /// Stops the update; [run] then throws [DfuAbortedException].
   ///
-  /// A bootloader that was interrupted stays in DFU mode, and a new update
-  /// resumes where this one stopped.
+  /// A Secure DFU bootloader that was interrupted stays in DFU mode, and a
+  /// new update resumes where this one stopped. A Legacy DFU bootloader is
+  /// reset and starts over.
   void abort() {
     _aborted = true;
     if (!_abortRequested.isCompleted) _abortRequested.complete();
@@ -168,7 +196,7 @@ class DfuProcess {
           previous: _target,
           name: null,
           newAddressExpected: true,
-          fromBootloader: true,
+          mayKeepAddress: true,
         );
         continue;
       }
@@ -198,14 +226,52 @@ class DfuProcess {
         continue;
       }
 
-      await connection.disconnect();
-      if (connection.services.containsKey(DfuUuids.legacyService)) {
-        throw const DfuException(
-          DfuErrors.serviceNotFound,
-          'The device uses Legacy DFU, which is not supported on this '
-          'platform yet',
+      if (connection.has(LegacyDfuCharacteristics.controlPoint)) {
+        final version = await readLegacyDfuVersion(connection);
+        // A bootloader from SDK 6.1 may advertise at an incremented address,
+        // and has no version to tell it apart.
+        final scan =
+            version == 0 || parameters.forceScanningForNewAddressInLegacyDfu;
+        var application =
+            isLegacyApplication(connection, version, forceDfu: forceDfu);
+        if (application && _legacyJumped && version == 0) {
+          // A bootloader before SDK 7 that serves more than DFU looks like an
+          // application, and takes the switch for the start of an update.
+          log?.call('The device did not switch, so it is taken for the '
+              'bootloader');
+          application = false;
+        }
+        if (application) {
+          if (_legacyJumped) {
+            await connection.disconnect();
+            throw const DfuException(
+              DfuErrors.deviceDisconnected,
+              'The device did not switch to its bootloader',
+              type: DfuErrorType.communicationState,
+            );
+          }
+          _legacyJumped = true;
+          emit('onEnablingDfuMode');
+          await enterLegacyBootloader(connection, log: log);
+          await _awaitDisconnection(connection);
+        } else {
+          _legacyJumped = false;
+          await _sendLegacyImage(connection, version);
+          if (_image == package.images.length) return;
+        }
+        _target = await _findBootloader(
+          previous: _target,
+          name: null,
+          newAddressExpected: scan,
+          // SDK 6 bootloaders may or may not move; without a sighting the
+          // address most likely stayed, as Android assumes.
+          mayKeepAddress: true,
+          service: DfuUuids.legacyService,
         );
+        continue;
       }
+
+      await connection.disconnect();
       throw const DfuException(
         DfuErrors.serviceNotFound,
         'The device has no DFU service',
@@ -313,6 +379,47 @@ class DfuProcess {
     }
   }
 
+  Future<void> _sendLegacyImage(DfuConnection connection, int version) async {
+    if (!LegacyDfu.isSupported(connection)) {
+      await connection.disconnect();
+      throw const DfuException(
+        DfuErrors.serviceNotFound,
+        'The Legacy DFU service has no Packet characteristic',
+      );
+    }
+    if (!_started) {
+      _started = true;
+      emit('onDfuProcessStarting');
+    }
+
+    final dfu = LegacyDfu(
+      connection,
+      version: version,
+      packetsBeforeReceipt: _packetsBeforeReceipt,
+      isAborted: () => _aborted,
+      log: log,
+    );
+    await dfu.open();
+    try {
+      final image = package.images[_image];
+      _startProgress(image.firmware.length);
+      await dfu.send(
+        image,
+        onStarted: () => emit('onDfuProcessStarted'),
+        onProgress: _progress,
+        onValidating: () => emit('onFirmwareValidating'),
+      );
+      _image++;
+    } finally {
+      await dfu.close();
+    }
+
+    if (_image == package.images.length) {
+      emit('onDeviceDisconnecting');
+      emit('onDeviceDisconnected');
+    }
+  }
+
   Future<void> _awaitDisconnection(DfuConnection connection) =>
       connection.disconnected.timeout(
         const Duration(seconds: 5),
@@ -323,7 +430,8 @@ class DfuProcess {
     required String previous,
     required String? name,
     required bool newAddressExpected,
-    bool fromBootloader = false,
+    bool mayKeepAddress = false,
+    String service = DfuUuids.secureService,
   }) async {
     if (parameters.rebootTime > Duration.zero) {
       await _pause(parameters.rebootTime);
@@ -337,12 +445,13 @@ class DfuProcess {
     // After a buttonless jump the application's address may still show up
     // in the scan, so it only counts when there is nothing else to match.
     final addresses = {
-      if (fromBootloader || incremented == null) key(previous),
+      if (mayKeepAddress || incremented == null) key(previous),
       if (incremented != null) key(incremented),
     };
     log?.call('Scanning for the bootloader');
 
     final found = await _scanFor(
+      service,
       (r) =>
           addresses.contains(key(r.address)) ||
           (name != null && r.name == name),
@@ -355,15 +464,17 @@ class DfuProcess {
     }
     // As on Android: the bootloader may simply not have been seen yet.
     // Between images it most likely kept its address.
-    final fallback = fromBootloader ? previous : incremented ?? previous;
+    final fallback = mayKeepAddress ? previous : incremented ?? previous;
     log?.call('Bootloader not found, trying $fallback');
     return fallback;
   }
 
-  Future<DfuScanResult?> _scanFor(bool Function(DfuScanResult) matches) async {
+  Future<DfuScanResult?> _scanFor(
+    String service,
+    bool Function(DfuScanResult) matches,
+  ) async {
     final completer = _scan = Completer<DfuScanResult?>();
-    final subscription =
-        transport.scan(serviceUuids: const [DfuUuids.secureService]).listen(
+    final subscription = transport.scan(serviceUuids: [service]).listen(
       (result) {
         if (matches(result) && !completer.isCompleted) {
           completer.complete(result);

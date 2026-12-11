@@ -241,6 +241,14 @@ class _FlutterBleCentralConnection extends DfuConnection {
   Future<int> get mtu => _central.requestMtu(address: _id, mtu: 517);
 
   @override
+  Future<Uint8List> read(DfuCharacteristic characteristic) =>
+      _central.readCharacteristic(
+        address: _id,
+        serviceUuid: characteristic.service,
+        characteristicUuid: characteristic.characteristic,
+      );
+
+  @override
   Future<void> write(
     DfuCharacteristic characteristic,
     Uint8List value, {

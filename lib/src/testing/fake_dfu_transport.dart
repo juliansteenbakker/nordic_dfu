@@ -6,19 +6,24 @@ import 'package:nordic_dfu/src/dart/buttonless_dfu.dart';
 import 'package:nordic_dfu/src/dart/dfu_package.dart';
 import 'package:nordic_dfu/src/dart/dfu_transport.dart';
 import 'package:nordic_dfu/src/dart/dfu_uuids.dart';
+import 'package:nordic_dfu/src/testing/legacy_dfu_bootloader.dart';
 import 'package:nordic_dfu/src/testing/secure_dfu_bootloader.dart';
 
 /// A device for [FakeDfuTransport]: an application with an optional
-/// buttonless DFU service, which reboots into a [SecureDfuBootloader].
+/// buttonless DFU service, which reboots into a [SecureDfuBootloader], or
+/// into [legacyBootloader] when that is given.
 class SimulatedDfuDevice {
   /// Creates a device advertising at [address].
   ///
-  /// With [buttonless] null the device starts in its bootloader.
+  /// With [buttonless] null the device starts in its bootloader. A Legacy
+  /// device offers buttonless DFU through its Legacy DFU service whatever
+  /// kind [buttonless] names, and keeps its address in the bootloader.
   SimulatedDfuDevice({
     required this.address,
     this.name = 'Device',
     this.buttonless = ButtonlessDfuKind.withoutBonds,
     SecureDfuBootloader? bootloader,
+    this.legacyBootloader,
     this.mtu = 23,
     this.supportsSettingName = true,
   }) : bootloader = bootloader ?? SecureDfuBootloader() {
@@ -37,6 +42,9 @@ class SimulatedDfuDevice {
 
   /// The bootloader.
   final SecureDfuBootloader bootloader;
+
+  /// The Legacy DFU bootloader, which replaces [bootloader] when set.
+  final LegacyDfuBootloader? legacyBootloader;
 
   /// The ATT MTU of connections.
   int mtu;
@@ -69,6 +77,13 @@ class SimulatedDfuDevice {
   bool Function(Uint8List init) bootsApplication =
       (init) => init.length > 4 && init[4] == DfuImageType.application.index;
 
+  /// Whether the Legacy DFU application ignores the request to restart into
+  /// its bootloader.
+  bool ignoresLegacyJump = false;
+
+  /// Whether the Legacy DFU bootloader serves Device Information too.
+  bool legacyBootloaderHasDeviceInformation = false;
+
   /// Delay before the device advertises again after a reset.
   Duration rebootDelay = const Duration(milliseconds: 20);
 
@@ -91,7 +106,24 @@ class SimulatedDfuDevice {
   /// Drops the current connection, as if the link was lost.
   void dropConnection() => _connection?._drop();
 
-  Map<String, Set<String>> get _services => inBootloader
+  Map<String, Set<String>> get _services {
+    final legacy = legacyBootloader;
+    if (legacy == null) return _secureServices;
+    return {
+      if (inBootloader || buttonless != null)
+        DfuUuids.legacyService: {
+          DfuUuids.legacyControlPoint,
+          DfuUuids.legacyPacket,
+          if (!inBootloader || legacy.version != 0) DfuUuids.legacyVersion,
+        },
+      if (!inBootloader || legacyBootloaderHasDeviceInformation)
+        '0000180a-0000-1000-8000-00805f9b34fb': {
+          '00002a29-0000-1000-8000-00805f9b34fb',
+        },
+    };
+  }
+
+  Map<String, Set<String>> get _secureServices => inBootloader
       ? {
           DfuUuids.secureService: {
             DfuUuids.secureControlPoint,
@@ -218,6 +250,18 @@ class _FakeConnection extends DfuConnection {
   }
 
   @override
+  Future<Uint8List> read(DfuCharacteristic characteristic) async {
+    _check(characteristic);
+    await Future<void>.delayed(Duration.zero);
+    if (characteristic.characteristic != DfuUuids.legacyVersion) {
+      throw StateError('${characteristic.characteristic} is not readable');
+    }
+    final version =
+        _device.inBootloader ? _device.legacyBootloader!.version : 1;
+    return Uint8List.fromList([version & 0xFF, version >> 8]);
+  }
+
+  @override
   Future<void> write(
     DfuCharacteristic characteristic,
     Uint8List value, {
@@ -241,8 +285,50 @@ class _FakeConnection extends DfuConnection {
         _device.disconnectAfter = null;
         _drop();
       }
+    } else if (uuid == DfuUuids.legacyControlPoint ||
+        uuid == DfuUuids.legacyPacket) {
+      _handleLegacy(uuid, value);
     } else {
       _handleButtonless(uuid, value);
+    }
+  }
+
+  void _handleLegacy(String uuid, Uint8List value) {
+    final legacy = _device.legacyBootloader!;
+    if (!_device.inBootloader) {
+      // The application's only command: restart into the bootloader.
+      if (uuid == DfuUuids.legacyControlPoint &&
+          !_device.ignoresLegacyJump &&
+          value.length == 2 &&
+          value[0] == 0x01 &&
+          value[1] == 0x04) {
+        Timer(const Duration(milliseconds: 1), () {
+          _device._reboot(toBootloader: true, newAddress: _device.address);
+        });
+      }
+      return;
+    }
+
+    final BootloaderOutput output;
+    if (uuid == DfuUuids.legacyControlPoint) {
+      output = legacy.controlPoint(value);
+    } else {
+      if (_device.dropPacket?.call(value, 0) ?? false) return;
+      output = legacy.packet(value);
+    }
+    for (final notification in output.notifications) {
+      scheduleMicrotask(
+        () => _notify(DfuUuids.legacyControlPoint, notification),
+      );
+    }
+    if (output.reset) {
+      // Activating an application boots it; anything else, including a
+      // plain reset, restarts the bootloader.
+      final application =
+          value[0] == 0x05 && legacy.installed.last.type & 4 != 0;
+      Timer(const Duration(milliseconds: 1), () {
+        _device._reboot(toBootloader: !application);
+      });
     }
   }
 
