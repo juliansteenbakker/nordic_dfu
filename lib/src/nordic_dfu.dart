@@ -31,13 +31,22 @@ class NordicDfu {
   void _onEvent(DfuPlatformEvent event) {
     final handler = _eventHandlerMap[event.address];
     handler?.dispatchEvent(event.name, event.values, event.address);
+
+    if (_terminalEvents.contains(event.name)) {
+      _eventHandlerMap.remove(event.address);
+    }
   }
 
   void _onError(dynamic error) {
     debugPrint('Error in event stream: $error');
   }
 
+  static const _terminalEvents = {'onDfuCompleted', 'onDfuAborted', 'onError'};
+
   /// Starts the DFU process.
+  ///
+  /// [address] is the MAC address on Android and the peripheral identifier
+  /// UUID on iOS and macOS.
   ///
   /// [androidParameters] apply on Android, [darwinParameters] on iOS and
   /// macOS, and [dartParameters] on the platforms that run DFU in Dart.
@@ -54,7 +63,10 @@ class NordicDfu {
     DartParameters dartParameters = const DartParameters(),
     DfuEventHandler? dfuEventHandler,
   }) {
-    _eventHandlerMap[address] = DfuEventHandler(
+    // While a DFU runs for this address its handler stays in place, so a second
+    // start that the platform rejects does not take over the running one's events.
+    // The handler is dropped on the DFU's last event.
+    final handler = DfuEventHandler(
       onDeviceConnected: dfuEventHandler?.onDeviceConnected,
       onDeviceConnecting: dfuEventHandler?.onDeviceConnecting,
       onDeviceDisconnected: dfuEventHandler?.onDeviceDisconnected,
@@ -68,10 +80,12 @@ class NordicDfu {
       onError: dfuEventHandler?.onError,
       onProgressChanged: dfuEventHandler?.onProgressChanged,
     );
+    final isRunning = _eventHandlerMap.containsKey(address);
+    if (!isRunning) _eventHandlerMap[address] = handler;
 
     _ensureEventStreamSetup();
 
-    return NordicDfuPlatform.instance.startDfu(
+    final result = NordicDfuPlatform.instance.startDfu(
       address: address,
       filePath: filePath,
       name: name,
@@ -84,6 +98,15 @@ class NordicDfu {
       darwinParameters: darwinParameters,
       dartParameters: dartParameters,
     );
+    if (isRunning) return result;
+
+    // A start the platform rejects right away sends no events at all.
+    return result.onError<Object>((error, stackTrace) {
+      if (identical(_eventHandlerMap[address], handler)) {
+        _eventHandlerMap.remove(address);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    });
   }
 
   /// Aborts the DFU process.
