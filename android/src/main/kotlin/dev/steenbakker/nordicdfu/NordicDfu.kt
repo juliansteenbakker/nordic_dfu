@@ -2,6 +2,7 @@ package dev.steenbakker.nordicdfu
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -35,8 +36,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     /** Bootloader address -> original address, learned at runtime by [fallbackListener]. */
     private val addressAliases: MutableMap<String, String> = mutableMapOf()
 
-    /** Every address form of recently finished processes, so late events are not re-attributed. */
-    private val recentlyFinished: MutableSet<String> = LinkedHashSet()
+    /**
+     * Every address form of recently finished processes, so late events are not re-attributed,
+     * mapped to the original address it belonged to.
+     */
+    private val recentlyFinished: MutableMap<String, String> = LinkedHashMap()
 
     private var fallbackListenerRegistered = false
 
@@ -45,6 +49,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         /** Bounds [recentlyFinished] to roughly one entry per parallel DFU slot. */
         private const val RECENTLY_FINISHED_LIMIT = 32
+
+        /** DFUs started in this process, by any instance, so a resent abort can tell if it is stale. */
+        private var dfuStarts = 0L
 
         private val DFU_SERVICE_CLASSES = arrayListOf(
             DfuService::class.java,
@@ -65,8 +72,8 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * @return true if started successfully, false otherwise
      */
     fun startDfu(config: DfuConfig): Result<Unit> = runCatching {
-        // The DFU library throws on a malformed address, and starting the service can fail too.
-        // Both are reported through the returned Result, so no exception reaches the method channel.
+        // Starting the service can throw, for example when no slot is free. This is reported
+        // through the returned Result, so no exception reaches the method channel.
         try {
             start(config)
         } catch (throwable: Throwable) {
@@ -76,7 +83,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     private fun start(config: DfuConfig) {
-        val starter = DfuServiceInitiator(config.address).setZip(config.filePath)
+        // Android only accepts upper case addresses. Callbacks keep the caller's form.
+        val deviceAddress = config.address.uppercase(Locale.US)
+        val starter = DfuServiceInitiator(deviceAddress).setZip(config.filePath)
 
         // Configure DFU service initiator
         config.name?.let { starter.setDeviceName(it) }
@@ -88,7 +97,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         config.startAsForegroundService?.let { starter.setForeground(it) }
         config.keepBond?.let { starter.setKeepBond(it) }
         config.restoreBond?.let { starter.setRestoreBond(it) }
-        config.packetReceiptNotificationsEnabled?.let {
+        // The library ignores the PRN value unless PRNs are enabled explicitly. A top-level
+        // numberOfPackets of 0 disables them, as it does on iOS.
+        val prnEnabled = config.packetReceiptNotificationsEnabled
+            ?: config.numberOfPackets?.let { it > 0 }
+        prnEnabled?.let {
             starter.setPacketsReceiptNotificationsEnabled(it)
         }
         config.numberOfPackets?.let {
@@ -116,13 +129,14 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             starter.disableMtuRequest()
         }
 
-        warnAboutAdjacentAddress(config.address)
+        // A retry of the same device may use the bootloader address its last run did.
+        recentlyFinished.values.removeAll { it.equals(config.address, ignoreCase = true) }
 
         // Registers under both this address and the incremented one, so the listener keeps
         // receiving events after the device reboots into its bootloader.
         val scopedListener = ScopedDfuProgressListener(config.address)
         scopedListeners[config.address] = scopedListener
-        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, config.address)
+        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, deviceAddress)
 
         if (!fallbackListenerRegistered) {
             DfuServiceListenerHelper.registerProgressListener(context, fallbackListener)
@@ -143,6 +157,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Start DFU service
         val controller = starter.start(context, serviceClass)
+        dfuStarts++
 
         // Store active DFU process
         activeDfuMap[config.address] = DfuProcess(
@@ -161,7 +176,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             if (activeDfuMap.isEmpty()) {
                 return Result.failure(Exception("No active DFU processes to abort"))
             }
-            activeDfuMap.values.forEach { it.controller.abort() }
+            activeDfuMap.values.forEach { abort(it) }
             return Result.success(Unit)
         }
 
@@ -174,15 +189,43 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             Log.w(TAG, "abortDfu will abort all DFU processes")
         }
 
-        process.controller.abort()
+        abort(process)
         return Result.success(Unit)
+    }
+
+    private fun abort(process: DfuProcess) {
+        // The abort is a local broadcast, which is lost if the service has not registered its
+        // receiver yet. It is sent again once the service reports that it is connecting.
+        if (!process.hasStartedConnecting) process.abortPendingSince = dfuStarts
+        process.controller.abort()
+    }
+
+    private fun resendPendingAbort(originalAddress: String) {
+        val process = activeDfuMap[originalAddress] ?: return
+        process.hasStartedConnecting = true
+        val abortedAt = process.abortPendingSince ?: return
+        process.abortPendingSince = null
+
+        // The resend reaches every DFU service, so it would also abort a DFU started since.
+        if (abortedAt != dfuStarts) {
+            Log.w(TAG, "Not resending the abort for $originalAddress, another DFU started since.")
+            return
+        }
+
+        // The controller sends an abort only once, so use the broadcast the notification's
+        // abort action uses, which the service receives as well.
+        context.sendBroadcast(
+            Intent(DfuBaseService.BROADCAST_ACTION)
+                .setPackage(context.packageName)
+                .putExtra(DfuBaseService.EXTRA_ACTION, DfuBaseService.ACTION_ABORT)
+        )
     }
 
     /**
      * Check if there's an active DFU process for the given address
      */
     fun hasActiveDfu(address: String): Boolean {
-        return activeDfuMap.containsKey(address)
+        return activeDfuMap.keys.any { it.equals(address, ignoreCase = true) }
     }
 
     /**
@@ -242,23 +285,15 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     /**
-     * The DFU library keys scoped listeners in a single map, so two devices with adjacent addresses
-     * overwrite each other's bootloader entry. Batch provisioned devices often have adjacent
-     * addresses, so surface this rather than silently misrouting one of them.
+     * The running DFU whose address is adjacent to [address], if any. The DFU library keys scoped
+     * listeners in a single map, so two devices with adjacent addresses overwrite each other's
+     * bootloader entry and one of them would get the other's result.
      */
-    private fun warnAboutAdjacentAddress(address: String) {
-        val adjacent = activeDfuMap.keys.firstOrNull { active ->
+    fun adjacentActiveDfu(address: String): String? =
+        activeDfuMap.keys.firstOrNull { active ->
             incrementedAddress(active).equals(address, ignoreCase = true) ||
                 incrementedAddress(address).equals(active, ignoreCase = true)
-        } ?: return
-
-        Log.w(
-            TAG,
-            "Starting DFU on $address while $adjacent is still running. Their addresses are " +
-                "adjacent, so the DFU library cannot tell their bootloaders apart and callbacks " +
-                "may be attributed to the wrong device. Update them one after another instead."
-        )
-    }
+        }
 
     /**
      * True when a scoped listener already covers [reportedAddress]. The DFU library dispatches to
@@ -286,7 +321,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             if (activeDfuMap.containsKey(original)) return original
         }
 
-        if (recentlyFinished.contains(key)) return null
+        if (recentlyFinished.containsKey(key)) return null
 
         if (activeDfuMap.size != 1) {
             Log.w(
@@ -317,22 +352,22 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Remember every form this address could still arrive as, so a late event is dropped
         // instead of being attributed to whichever DFU runs next.
-        rememberFinished(originalAddress.uppercase(Locale.US))
-        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US))
+        rememberFinished(originalAddress.uppercase(Locale.US), originalAddress)
+        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US), originalAddress)
         addressAliases.entries
             .filter { it.value.equals(originalAddress, ignoreCase = true) }
             .map { it.key }
             .forEach {
-                rememberFinished(it)
+                rememberFinished(it, originalAddress)
                 addressAliases.remove(it)
             }
     }
 
-    private fun rememberFinished(address: String) {
+    private fun rememberFinished(address: String, originalAddress: String) {
         recentlyFinished.remove(address) // re-insert so it counts as the most recent entry
-        recentlyFinished.add(address)
+        recentlyFinished[address] = originalAddress
         while (recentlyFinished.size > RECENTLY_FINISHED_LIMIT) {
-            recentlyFinished.remove(recentlyFinished.first())
+            recentlyFinished.remove(recentlyFinished.keys.first())
         }
     }
 
@@ -365,8 +400,10 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         override fun onDeviceConnected(deviceAddress: String) =
             callback.onDeviceConnected(originalAddress)
 
-        override fun onDeviceConnecting(deviceAddress: String) =
+        override fun onDeviceConnecting(deviceAddress: String) {
+            resendPendingAbort(originalAddress)
             callback.onDeviceConnecting(originalAddress)
+        }
 
         override fun onDeviceDisconnected(deviceAddress: String) =
             callback.onDeviceDisconnected(originalAddress)

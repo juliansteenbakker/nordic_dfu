@@ -66,7 +66,7 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
             if activeDfuMap.isEmpty {
                 result(FlutterError(code: "NO_ACTIVE_DFU", message: "No active DFU processes to abort", details: nil))
             } else {
-                activeDfuMap.values.forEach { _ = $0.controller?.abort() } // Explicitly ignore result of `abort()`
+                activeDfuMap.forEach { abort($0.value, deviceAddress: $0.key) }
                 result(nil)
             }
             return
@@ -78,8 +78,14 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
             return
         }
 
-        _ = process.controller?.abort() // Explicitly ignore result of `abort()`
+        abort(process, deviceAddress: address)
         result(nil)
+    }
+
+    private func abort(_ process: DfuProcess, deviceAddress: String) {
+        if !process.abort() {
+            dfuStateDidChange(to: .aborted, deviceAddress: deviceAddress)
+        }
     }
  
     private func initializeDfu(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
@@ -91,6 +97,13 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
               var filePath = arguments["filePath"] as? String else {
             result(FlutterError(code: "ABNORMAL_PARAMETER", message: "address and filePath are required", details: nil))
             return
+        }
+
+        for key in ["numberOfPackets", "packetReceiptNotificationParameter"] {
+            if let value = arguments[key], !(value is NSNull), value as? UInt16 == nil {
+                result(FlutterError(code: "ABNORMAL_PARAMETER", message: "\(key) must be between 0 and 65535", details: "\(value)"))
+                return
+            }
         }
 
         let options = DfuOptions(arguments: arguments)
@@ -162,6 +175,11 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
         filePath: String,
         options: DfuOptions,
         result: @escaping FlutterResult) {
+        guard !activeDfuMap.keys.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) else {
+            result(FlutterError(code: "DFU_ALREADY_RUNNING", message: "A DFU is already running for \(address)", details: address))
+            return
+        }
+
         guard let uuid = UUID(uuidString: address) else {
             result(FlutterError(code: "DEVICE_ADDRESS_ERROR", message: "Device address conver to uuid failed", details: "Device uuid \(address) convert to uuid failed"))
             return
@@ -221,6 +239,13 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
     }
 
     func dfuError(_ error: DFUError, didOccurWithMessage message: String, deviceAddress: String) {
+        // Aborting while the library is still connecting cancels the connection, which it reports
+        // as a failure to connect.
+        if activeDfuMap[deviceAddress]?.abortRequested == true {
+            dfuStateDidChange(to: .aborted, deviceAddress: deviceAddress)
+            return
+        }
+
         sink?(["onError": [
             "deviceAddress": deviceAddress,
             "error": error.rawValue,
@@ -238,6 +263,8 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
 
     //MARK: - LoggerDelegate
     public func logWith(_ level: LogLevel, message: String) {
+        // Debug and verbose messages are logged for every data packet.
+        guard level.rawValue >= LogLevel.info.rawValue else { return }
         print("\(level.name()): \(message)")
     }
 }
@@ -286,10 +313,14 @@ private func configureDfuInitiator(
     options.disableResume.map { dfuInitiator.disableResume = $0 }
 }
 
-private class DfuProcess {
-    let controller: DFUServiceController?
+private class DfuProcess: NSObject, CBCentralManagerDelegate {
     let pendingResult: FlutterResult
     let deviceDelegate: DeviceScopedDFUDelegate
+    private(set) var abortRequested = false
+    private let uuid: UUID
+    private var initiator: DFUServiceInitiator?
+    private var controller: DFUServiceController?
+    private var bluetoothStateMonitor: CBCentralManager?
 
     init(
         deviceAddress: String,
@@ -313,8 +344,48 @@ private class DfuProcess {
         dfuInitiator.logger = delegate
 
         configureDfuInitiator(dfuInitiator, with: options)
-        
-        self.controller = dfuInitiator.start(targetWithIdentifier: uuid)
+
+        self.initiator = dfuInitiator
+        self.uuid = uuid
+        super.init()
+
+        // The library forgets an abort made before its central manager is powered on, which can
+        // take as long as the Bluetooth permission prompt. Start it only once Bluetooth is on.
+        bluetoothStateMonitor = CBCentralManager(
+            delegate: self,
+            queue: nil,
+            options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard let initiator = initiator else { return }
+
+        switch central.state {
+        case .poweredOn:
+            self.initiator = nil
+            bluetoothStateMonitor = nil
+            controller = initiator.start(targetWithIdentifier: uuid)
+        case .poweredOff, .unauthorized, .unsupported:
+            // The library's own central manager has already had its state update by now, so
+            // starting it would wait forever. Fail the way the library does.
+            self.initiator = nil
+            bluetoothStateMonitor = nil
+            deviceDelegate.dfuStateDidChange(to: .disconnected)
+            deviceDelegate.dfuError(.bluetoothDisabled, didOccurWithMessage: "Bluetooth adapter powered off")
+        default:
+            break
+        }
+    }
+
+    // Returns false if the DFU had not started yet, so nothing will report the abort.
+    func abort() -> Bool {
+        abortRequested = true
+        initiator = nil
+        bluetoothStateMonitor = nil
+
+        guard let controller = controller else { return false }
+        _ = controller.abort()
+        return true
     }
 }
 
