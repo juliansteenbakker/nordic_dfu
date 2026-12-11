@@ -115,6 +115,10 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
             result.error("PERMISSION_DENIED", "BLUETOOTH_CONNECT permission has not been granted", null)
             return
         }
+        if (nordicDfu?.hasActiveDfu(address) == true) {
+            result.error("DFU_ALREADY_RUNNING", "A DFU is already running for $address", address)
+            return
+        }
 
         // Handle asset files
         var tempFirmwareFile: File? = null

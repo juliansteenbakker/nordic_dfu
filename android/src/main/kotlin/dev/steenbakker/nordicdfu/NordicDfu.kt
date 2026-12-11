@@ -184,7 +184,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * Check if there's an active DFU process for the given address
      */
     fun hasActiveDfu(address: String): Boolean {
-        return activeDfuMap.containsKey(address)
+        return activeDfuMap.keys.any { it.equals(address, ignoreCase = true) }
     }
 
     /**
