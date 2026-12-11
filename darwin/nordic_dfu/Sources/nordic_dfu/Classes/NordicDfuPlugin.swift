@@ -336,7 +336,7 @@ private class DfuProcess: NSObject, CBCentralManagerDelegate {
         super.init()
 
         // The library forgets an abort made before its central manager is powered on, which can
-        // take as long as the Bluetooth permission prompt. Start it only once the state is known.
+        // take as long as the Bluetooth permission prompt. Start it only once Bluetooth is on.
         bluetoothStateMonitor = CBCentralManager(
             delegate: self,
             queue: nil,
@@ -344,11 +344,23 @@ private class DfuProcess: NSObject, CBCentralManagerDelegate {
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard central.state != .unknown, let initiator = initiator else { return }
+        guard let initiator = initiator else { return }
 
-        self.initiator = nil
-        bluetoothStateMonitor = nil
-        controller = initiator.start(targetWithIdentifier: uuid)
+        switch central.state {
+        case .poweredOn:
+            self.initiator = nil
+            bluetoothStateMonitor = nil
+            controller = initiator.start(targetWithIdentifier: uuid)
+        case .poweredOff, .unauthorized, .unsupported:
+            // The library's own central manager has already had its state update by now, so
+            // starting it would wait forever. Fail the way the library does.
+            self.initiator = nil
+            bluetoothStateMonitor = nil
+            deviceDelegate.dfuStateDidChange(to: .disconnected)
+            deviceDelegate.dfuError(.bluetoothDisabled, didOccurWithMessage: "Bluetooth adapter powered off")
+        default:
+            break
+        }
     }
 
     // Returns false if the DFU had not started yet, so nothing will report the abort.
