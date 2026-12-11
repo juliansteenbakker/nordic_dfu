@@ -98,6 +98,10 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
             result.error("ABNORMAL_PARAMETER", "address and filePath are required", null)
             return
         }
+        if (nordicDfu?.hasActiveDfu(address) == true) {
+            result.error("DFU_ALREADY_RUNNING", "A DFU is already running for $address", address)
+            return
+        }
 
         // Handle asset files
         var tempFirmwareFile: File? = null
