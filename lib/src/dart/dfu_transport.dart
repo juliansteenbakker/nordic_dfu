@@ -76,10 +76,8 @@ abstract class DfuConnection {
   /// Completes when the link drops, for whatever reason.
   Future<void> get disconnected;
 
-  /// Reads [characteristic]. Only Legacy DFU needs it, so transports
-  /// written before it may leave it out.
-  Future<Uint8List> read(DfuCharacteristic characteristic) =>
-      throw UnsupportedError('This transport cannot read characteristics');
+  /// Reads [characteristic]. Only Legacy DFU needs it.
+  Future<Uint8List> read(DfuCharacteristic characteristic);
 
   /// Writes [value] to [characteristic].
   Future<void> write(

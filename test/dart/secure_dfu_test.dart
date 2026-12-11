@@ -105,6 +105,10 @@ class _TimedConnection extends DfuConnection {
   Future<void> get disconnected => _inner.disconnected;
 
   @override
+  Future<Uint8List> read(DfuCharacteristic characteristic) =>
+      _inner.read(characteristic);
+
+  @override
   Future<void> write(
     DfuCharacteristic characteristic,
     Uint8List value, {
