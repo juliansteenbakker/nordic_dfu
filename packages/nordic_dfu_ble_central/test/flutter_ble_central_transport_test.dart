@@ -305,9 +305,42 @@ void main() {
       throwsA(isA<TimeoutException>()),
     );
     expect(central.calls.last, 'disconnect $_address');
-    // Connecting completes late; nothing is left to fail unobserved.
+    // Connecting completes late; the link it brings up is dropped.
     central.connectGate!.complete();
     await pumpEventQueue();
+    expect(central.calls, [
+      'disconnect $_address',
+      'connect $_address',
+      'disconnect $_address',
+      'disconnect $_address',
+    ]);
+    expect(central._connections, isEmpty);
+  });
+
+  test('a late connect leaves the link to a newer connect', () async {
+    final first = Completer<void>();
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..connectGate = first;
+    final transport = FlutterBleCentralTransport(central: central);
+
+    await expectLater(
+      transport.connect(_address, timeout: const Duration(milliseconds: 50)),
+      throwsA(isA<TimeoutException>()),
+    );
+    central.connectGate = Completer();
+    final second = transport.connect(
+      _address,
+      timeout: const Duration(milliseconds: 200),
+    );
+    await pumpEventQueue();
+    final calls = central.calls.length;
+
+    first.complete();
+    await pumpEventQueue();
+    expect(central.calls.skip(calls), isEmpty);
+
+    await expectLater(second, throwsA(isA<TimeoutException>()));
   });
 
   test('sees the link drop during service discovery', () async {
@@ -342,6 +375,31 @@ void main() {
       transport.scan(serviceUuids: [DfuUuids.secureService]).first,
       throwsStateError,
     );
+  });
+
+  test('scan fails for an update joining a scan that could not start',
+      () async {
+    final central = _SimulatedCentral(FakeDfuTransport([]))
+      ..scanState = CentralBluetoothState.turnedOff;
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first = transport.scan(serviceUuids: [DfuUuids.secureService]).listen(
+      (_) {},
+      onError: (Object _) {},
+    );
+    await pumpEventQueue();
+
+    await expectLater(
+      transport
+          .scan(serviceUuids: [DfuUuids.secureService])
+          .first
+          .timeout(const Duration(seconds: 1)),
+      throwsStateError,
+    );
+    await first.cancel();
   });
 
   test('updates a device through buttonless DFU', () async {
