@@ -180,7 +180,8 @@ void main() {
     );
   });
 
-  test('takes a device without a version that does not switch for the '
+  test(
+      'takes a device without a version that does not switch for the '
       'bootloader', () async {
     final legacy = LegacyDfuBootloader(
       version: 0,
