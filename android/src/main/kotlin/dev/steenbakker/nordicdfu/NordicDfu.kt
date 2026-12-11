@@ -47,6 +47,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         /** Bounds [recentlyFinished] to roughly one entry per parallel DFU slot. */
         private const val RECENTLY_FINISHED_LIMIT = 32
 
+        /** DFUs started in this process, by any instance, so a resent abort can tell if it is stale. */
+        private var dfuStarts = 0L
+
         private val DFU_SERVICE_CLASSES = arrayListOf(
             DfuService::class.java,
             DfuService2::class.java,
@@ -144,6 +147,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Start DFU service
         val controller = starter.start(context, serviceClass)
+        dfuStarts++
 
         // Store active DFU process
         activeDfuMap[config.address] = DfuProcess(
@@ -182,15 +186,21 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     private fun abort(process: DfuProcess) {
         // The abort is a local broadcast, which is lost if the service has not registered its
         // receiver yet. It is sent again once the service reports that it is connecting.
-        if (!process.hasStartedConnecting) process.abortPending = true
+        if (!process.hasStartedConnecting) process.abortPendingSince = dfuStarts
         process.controller.abort()
     }
 
     private fun resendPendingAbort(originalAddress: String) {
         val process = activeDfuMap[originalAddress] ?: return
         process.hasStartedConnecting = true
-        if (!process.abortPending) return
-        process.abortPending = false
+        val abortedAt = process.abortPendingSince ?: return
+        process.abortPendingSince = null
+
+        // The resend reaches every DFU service, so it would also abort a DFU started since.
+        if (abortedAt != dfuStarts) {
+            Log.w(TAG, "Not resending the abort for $originalAddress, another DFU started since.")
+            return
+        }
 
         // The controller sends an abort only once, so use the broadcast the notification's
         // abort action uses, which the service receives as well.
