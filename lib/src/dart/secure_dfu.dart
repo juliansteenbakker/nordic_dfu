@@ -77,8 +77,8 @@ class SecureDfu {
   /// Packet receipt notification interval; 0 disables receipts.
   int packetsBeforeReceipt;
 
-  /// Delay after creating each data object; when zero, only the first
-  /// object waits, 400 ms.
+  /// Delay after creating each data object; when zero, only the object at
+  /// offset 0 waits, 400 ms.
   final Duration objectDelay;
 
   /// Checked between packets; aborting also drops the connection.
@@ -192,7 +192,6 @@ class SecureDfu {
     var objectStart = 0;
     var objectStartCrc = 0;
     var resumeAt = -1;
-    var created = false;
 
     if (offset > 0 && offset <= firmware.length) {
       var executed = offset ~/ maxSize * maxSize;
@@ -236,10 +235,9 @@ class SecureDfu {
           ]);
           if (objectDelay > Duration.zero) {
             await Future<void>.delayed(objectDelay);
-          } else if (!created) {
+          } else if (objectStart == 0) {
             await Future<void>.delayed(_firstObjectDelay);
           }
-          created = true;
           from = objectStart;
         }
 

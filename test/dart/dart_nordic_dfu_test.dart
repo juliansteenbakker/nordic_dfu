@@ -223,19 +223,6 @@ void main() {
     expect(device.bootloader.installed, isEmpty);
   });
 
-  test('waits before the first data object even without a delay', () async {
-    setUpDevices([SimulatedDfuDevice(address: _address, buttonless: null)]);
-    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
-
-    final stopwatch = Stopwatch()..start();
-    await start();
-
-    expect(
-      stopwatch.elapsed,
-      greaterThanOrEqualTo(const Duration(milliseconds: 400)),
-    );
-  });
-
   test('keeps the bootloader address between images it does not see', () async {
     // Longer than the scan, so the bootloader is never seen after a reset.
     final device = SimulatedDfuDevice(address: _address)

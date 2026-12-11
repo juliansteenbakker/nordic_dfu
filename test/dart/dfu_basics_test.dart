@@ -62,6 +62,20 @@ void main() {
     await responses.close();
   });
 
+  test('DfuResponses.clear drops an error nobody waited for', () async {
+    final values = StreamController<Uint8List>();
+    final responses = DfuResponses(values.stream, _Connection());
+
+    values.addError(StateError('stray'));
+    await Future<void>.delayed(Duration.zero);
+    responses.clear();
+
+    final next = responses.next(const Duration(seconds: 5));
+    values.add(Uint8List.fromList([1]));
+    expect(await next, [1]);
+    await responses.close();
+  });
+
   test('normalize expands short UUIDs', () {
     expect(DfuUuids.normalize('FE59'), DfuUuids.secureService);
     expect(

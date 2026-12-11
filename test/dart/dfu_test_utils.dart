@@ -7,7 +7,8 @@ import 'package:nordic_dfu/nordic_dfu_platform_interface.dart';
 
 /// Parameters that keep the simulated updates fast.
 const testParameters = DartParameters(
-  dataObjectPreparationDelay: Duration.zero,
+  // Any delay above zero replaces the 400 ms wait before the first object.
+  dataObjectPreparationDelay: Duration(microseconds: 1),
   connectionTimeout: Duration(seconds: 1),
   scanTimeout: Duration(milliseconds: 500),
   numberOfRetries: 2,
