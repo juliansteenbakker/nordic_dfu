@@ -102,8 +102,8 @@ The file does not need a `.zip` extension. Firmware downloaded to a temporary fi
 | `FILE_NOT_FOUND` | The path or asset does not exist. The details field carries the path that was checked. |
 | `INVALID_FIRMWARE` | The file exists but is not a valid Distribution packet. The details field carries the reason from the DFU library, for example a missing `manifest.json`. |
 | `ABNORMAL_PARAMETER` | `address` or `filePath` was missing from the call. |
-| `DEVICE_ADDRESS_ERROR` | iOS and macOS: the address is not a UUID. |
-| `DFU_START_ERROR` | Android: the DFU library refused to start, for example on a malformed device address. |
+| `DEVICE_ADDRESS_ERROR` | `address` is not a valid device address: a MAC address on Android, a peripheral identifier UUID on iOS and macOS. |
+| `DFU_START_ERROR` | Android only: the DFU library refused to start. |
 
 On Android, assets are copied into the app's cache directory before the update and the copy is
 deleted once the DFU finishes, fails, or is aborted.
