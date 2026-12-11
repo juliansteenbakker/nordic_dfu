@@ -48,7 +48,8 @@ class DfuResponses {
 
   /// The next value; throws [TimeoutException] after [timeout] and
   /// [DfuDisconnectedException] when the link drops. An error of the
-  /// notification stream is thrown by the wait it interrupts, or the next.
+  /// notification stream is thrown by the wait it interrupts, or the next
+  /// one before [clear].
   Future<Uint8List> next(Duration timeout) {
     if (_buffer.isNotEmpty) return Future.value(_buffer.removeFirst());
     final error = _error;
@@ -69,8 +70,11 @@ class DfuResponses {
     );
   }
 
-  /// Drops values nobody waited for.
-  void clear() => _buffer.clear();
+  /// Drops values and errors nobody waited for.
+  void clear() {
+    _buffer.clear();
+    _error = null;
+  }
 
   /// Stops collecting.
   Future<void> close() => _subscription.cancel();
