@@ -18,7 +18,8 @@ const _opResponse = 0x10;
 const _opReceipt = 0x11;
 
 const _statusSuccess = 1;
-const _statusInvalidState = 2;
+/// The Legacy DFU status for a request the bootloader cannot take now.
+const legacyStatusInvalidState = 2;
 const _statusNotSupported = 3;
 const _statusOperationFailed = 6;
 
@@ -95,7 +96,8 @@ bool isLegacyApplication(
     '00001801-0000-1000-8000-00805f9b34fb',
     DfuUuids.legacyService,
   };
-  return connection.services.keys.any((uuid) => !ignored.contains(uuid));
+  return connection.services.keys
+      .any((uuid) => !ignored.contains(DfuUuids.normalize(uuid)));
 }
 
 /// Asks the application on [connection] to restart into its Legacy DFU
@@ -274,7 +276,7 @@ class LegacyDfu {
     await _write(command);
     await _writePacket(_uint32s(sizes));
     final status = await _status(_opStart);
-    if (status == _statusInvalidState) {
+    if (status == legacyStatusInvalidState) {
       // A previous transfer was interrupted. It could continue, but there is
       // no telling whether it was the same firmware, so start over.
       log?.call('The bootloader is in an invalid state, resetting it');

@@ -92,6 +92,7 @@ class DfuProcess {
   Future<void> run() async {
     var retries = 0;
     var restarts = 0;
+    var restartedImage = _image;
     while (true) {
       try {
         await _runOnce();
@@ -101,7 +102,18 @@ class DfuProcess {
         if (error is DfuAbortedException) throw error;
         await _connection?.disconnect().catchError((_) {});
         // A planned restart is not a lost connection, but is limited too.
-        if (error is LegacyDfuRestartException && restarts < 3) {
+        if (error is LegacyDfuRestartException) {
+          if (_image != restartedImage) {
+            restarts = 0;
+            restartedImage = _image;
+          }
+          if (restarts == 3) {
+            throw DfuRemoteException(
+              DfuErrors.remoteLegacy,
+              legacyStatusInvalidState,
+              'The bootloader stayed in an invalid state after resets',
+            );
+          }
           restarts++;
           log?.call('Restarting the transfer');
           await _pause(retryDelay);
@@ -220,7 +232,16 @@ class DfuProcess {
         // and has no version to tell it apart.
         final scan =
             version == 0 || parameters.forceScanningForNewAddressInLegacyDfu;
-        if (isLegacyApplication(connection, version, forceDfu: forceDfu)) {
+        var application =
+            isLegacyApplication(connection, version, forceDfu: forceDfu);
+        if (application && _legacyJumped && version == 0) {
+          // A bootloader before SDK 7 that serves more than DFU looks like an
+          // application, and takes the switch for the start of an update.
+          log?.call('The device did not switch, so it is taken for the '
+              'bootloader');
+          application = false;
+        }
+        if (application) {
           if (_legacyJumped) {
             await connection.disconnect();
             throw const DfuException(
@@ -279,9 +300,7 @@ class DfuProcess {
           pending.then((c) => c.disconnect()).then((_) {}, onError: (_) {}),
         );
         rethrow;
-      } on DfuException {
-        // The transport's own verdict, such as no device picked; another
-        // attempt would only ask again.
+      } on DfuConnectionRefusedException {
         rethrow;
       } on Object catch (e) {
         lastError = e;
@@ -422,7 +441,7 @@ class DfuProcess {
     if (_aborted) throw const DfuAbortedException();
     if (!newAddressExpected) return previous;
 
-    final incremented = transport.bootloaderAddress(previous);
+    final incremented = transport.bootloaderAddress(previous, name: name);
     String key(String address) =>
         transport.normalizeAddress(address).toUpperCase();
     // After a buttonless jump the application's address may still show up

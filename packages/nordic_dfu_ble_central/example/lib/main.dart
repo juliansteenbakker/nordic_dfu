@@ -56,7 +56,7 @@ class _DfuPageState extends State<DfuPage> {
 
   /// On the web, the bootloader of a device without bond sharing comes up
   /// as a new device the user has to pick, which needs a button press.
-  Future<String?> _pickBootloader(List<String> services) async {
+  Future<String?> _pickBootloader(List<String> services, String? name) async {
     if (!mounted) return null;
     final pick = await showDialog<bool>(
       context: context,
@@ -75,8 +75,10 @@ class _DfuPageState extends State<DfuPage> {
       ),
     );
     if (pick != true) return null;
+    // A named bootloader is told apart from other devices in DFU mode.
     return await NordicDfuBleCentral.transport.requestDevice(
-      services: services,
+      services: name == null ? services : const [],
+      namePrefix: name,
     );
   }
 
@@ -145,6 +147,7 @@ class _DfuPageState extends State<DfuPage> {
     } on Exception catch (e) {
       log('$e');
     } finally {
+      releasePackageUrl(path);
       if (mounted) setState(() => _updating = null);
     }
   }

@@ -8,3 +8,6 @@ Future<String?> packageUrl(PlatformFile file) async {
   final bytes = await file.readAsBytes();
   return URL.createObjectURL(Blob([bytes.toJS].toJS));
 }
+
+/// Releases the bytes behind a URL from [packageUrl].
+void releasePackageUrl(String url) => URL.revokeObjectURL(url);

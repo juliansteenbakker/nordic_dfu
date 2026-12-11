@@ -35,6 +35,10 @@ class LegacyDfuBootloader {
   /// Start DFU is refused while this is set, also after a reconnection.
   bool inProgress = false;
 
+  /// Whether every Start DFU is refused with Invalid State, even after a
+  /// reset.
+  bool stuck = false;
+
   _State _state = _State.idle;
   int _type = 0;
   int _expected = 0;
@@ -52,7 +56,7 @@ class LegacyDfuBootloader {
     if (value.isEmpty) return BootloaderOutput([]);
     switch (value[0]) {
       case 0x01:
-        if (inProgress) return _respond(0x01, 2);
+        if (inProgress || stuck) return _respond(0x01, 2);
         _extended = value.length > 1;
         if (_extended && !supportsExtendedProtocol) {
           // An old bootloader still reads the sizes, then refuses.

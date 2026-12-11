@@ -67,6 +67,10 @@ class SimulatedDfuDevice {
   /// completes an image.
   bool resetBeforeLastResponse = false;
 
+  /// Whether the bootloader neither answers nor resets on the execute that
+  /// completes an image, while staying connected.
+  bool ignoreLastExecute = false;
+
   /// Whether the image started with an init packet is an application, after which
   /// the device boots the application rather than the bootloader. By
   /// default byte 4 of the init packet holds the `DfuImageType` index.
@@ -329,6 +333,7 @@ class _FakeConnection extends DfuConnection {
   }
 
   void _handleBootloader(BootloaderOutput output, String uuid) {
+    if (output.reset && _device.ignoreLastExecute) return;
     final lastResponseLost = output.reset && _device.resetBeforeLastResponse;
     if (!lastResponseLost) {
       for (final notification in output.notifications) {
