@@ -24,7 +24,6 @@ const _statusExtendedError = 0x0B;
 
 const _maxAttempts = 3;
 const _firstObjectDelay = Duration(milliseconds: 400);
-const _responseTimeout = Duration(seconds: 15);
 // A receipt that never comes means the counts drifted apart; the checksum at
 // the end of the object still catches any lost bytes.
 const _receiptTimeout = Duration(seconds: 2);
@@ -39,6 +38,9 @@ const _remoteErrors = {
   0x08: 'Operation not permitted',
   0x0A: 'Operation failed',
 };
+
+/// Firmware version too low and SoftDevice version mismatch.
+const _versionRejections = {0x05, 0x07};
 
 const _extendedErrors = {
   0x01: 'No error',
@@ -69,6 +71,7 @@ class SecureDfu {
     required this.objectDelay,
     required this.isAborted,
     this.log,
+    this.responseTimeout = const Duration(seconds: 15),
   });
 
   /// The bootloader connection.
@@ -86,6 +89,10 @@ class SecureDfu {
 
   /// Receives progress messages.
   final void Function(String message)? log;
+
+  /// How long to wait for a Control Point response; the last execute waits
+  /// twice as long.
+  final Duration responseTimeout;
 
   static const DfuCharacteristic _controlPoint = (
     service: DfuUuids.secureService,
@@ -162,7 +169,13 @@ class SecureDfu {
     try {
       await _request([_opExecute]);
     } on DfuRemoteException catch (e) {
-      throw DfuInitPacketRejectedException(e.kind, e.status, e.message);
+      // Only a version the bootloader will not take is worth skipping over;
+      // anything else, such as a bad signature, fails the update.
+      if (e.kind == DfuErrors.remoteSecureExtended &&
+          _versionRejections.contains(e.status)) {
+        throw DfuInitPacketRejectedException(e.kind, e.status, e.message);
+      }
+      rethrow;
     }
   }
 
@@ -305,14 +318,15 @@ class SecureDfu {
       // The bootloader may reset before it answers the last execute.
       await _request(
         [_opExecute],
-        timeout: last ? _responseTimeout * 2 : _responseTimeout,
+        timeout: last ? responseTimeout * 2 : responseTimeout,
       );
     } on DfuRemoteException catch (e) {
       if (!tolerateNotPermitted || e.status != _statusOperationNotPermitted) {
         rethrow;
       }
     } on DfuDisconnectedException {
-      if (!last) rethrow;
+      // A missing answer is only taken as the reset if the link really went.
+      if (!last || !await _linkDropped()) rethrow;
     } on DfuException {
       rethrow;
     } on DfuAbortedException {
@@ -401,7 +415,7 @@ class SecureDfu {
   /// Writes [request] to the Control Point and returns the response payload.
   Future<Uint8List> _request(
     List<int> request, {
-    Duration timeout = _responseTimeout,
+    Duration? timeout,
   }) async {
     if (isAborted()) throw const DfuAbortedException();
     await connection.write(
@@ -410,7 +424,7 @@ class SecureDfu {
       withoutResponse: false,
     );
     try {
-      return await _response(request[0], timeout);
+      return await _response(request[0], timeout ?? responseTimeout);
     } on TimeoutException {
       throw DfuDisconnectedException(
         'No response to opcode 0x${request[0].toRadixString(16)}',

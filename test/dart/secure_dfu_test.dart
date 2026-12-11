@@ -42,6 +42,27 @@ void main() {
     return connection.createToFirstPacket;
   }
 
+  test('fails when the last execute is not answered on a live link', () async {
+    device.ignoreLastExecute = true;
+    final connection =
+        await transport.connect(_address, timeout: const Duration(seconds: 1));
+    final dfu = SecureDfu(
+      connection,
+      packetsBeforeReceipt: 0,
+      objectDelay: Duration.zero,
+      isAborted: () => false,
+      responseTimeout: const Duration(milliseconds: 200),
+    );
+    await dfu.open();
+    await dfu.sendInitPacket(image.initPacket!, allowResume: true);
+
+    await expectLater(
+      dfu.sendFirmware(image.firmware, onProgress: (_) {}),
+      throwsA(isA<DfuDisconnectedException>()),
+    );
+    await dfu.close();
+  });
+
   test('without a delay, waits before the object at offset 0 only', () async {
     final waits = await send();
 

@@ -140,6 +140,24 @@ void main() {
     expect(device.bootloader.installed, hasLength(1));
   });
 
+  test('finds the bootloader by address when the name is too long', () async {
+    final device = SimulatedDfuDevice(address: _address);
+    setUpDevices([device]);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    await start(
+      parameters: const DartParameters(
+        dataObjectPreparationDelay: Duration.zero,
+        scanTimeout: Duration(milliseconds: 500),
+        alternativeAdvertisingName: 'AVeryLongBootloaderName',
+      ),
+    );
+
+    expect(device.bootloader.installed, hasLength(1));
+    // The name is not sent: opcode 0x02 with its length, 23.
+    expect(transport.log.where((l) => l.contains(' 0217')), isEmpty);
+  });
+
   test('keeps the address with bond sharing', () async {
     final device = SimulatedDfuDevice(
       address: _address,
@@ -198,6 +216,27 @@ void main() {
         .map((e) => '${e.values!['currentPart']}/${e.values!['partsTotal']}')
         .toSet();
     expect(parts, {'1/1'});
+  });
+
+  test('does not skip a system part that fails verification', () async {
+    final device = SimulatedDfuDevice(
+      address: _address,
+      bootloader: SecureDfuBootloader(
+        validateInitPacket: (init) =>
+            init[4] == DfuImageType.softdeviceBootloader.index ? 0x0C : null,
+      ),
+    );
+    setUpDevices([device]);
+    files['fw.zip'] = zipPackage([
+      testImage(DfuImageType.softdeviceBootloader, 9000, seed: 2),
+      testImage(DfuImageType.application, 5000, seed: 3),
+    ]);
+
+    await expectLater(
+      start(),
+      failsWith(DfuErrors.remoteSecureExtended | 0x0C),
+    );
+    expect(device.bootloader.installed, isEmpty);
   });
 
   test('does not skip the system part when creating its object fails',
