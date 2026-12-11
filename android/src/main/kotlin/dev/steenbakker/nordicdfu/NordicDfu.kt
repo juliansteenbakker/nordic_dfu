@@ -2,6 +2,7 @@ package dev.steenbakker.nordicdfu
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -48,6 +49,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         /** Bounds [recentlyFinished] to roughly one entry per parallel DFU slot. */
         private const val RECENTLY_FINISHED_LIMIT = 32
+
+        /** DFUs started in this process, by any instance, so a resent abort can tell if it is stale. */
+        private var dfuStarts = 0L
 
         private val DFU_SERVICE_CLASSES = arrayListOf(
             DfuService::class.java,
@@ -153,6 +157,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Start DFU service
         val controller = starter.start(context, serviceClass)
+        dfuStarts++
 
         // Store active DFU process
         activeDfuMap[config.address] = DfuProcess(
@@ -171,7 +176,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             if (activeDfuMap.isEmpty()) {
                 return Result.failure(Exception("No active DFU processes to abort"))
             }
-            activeDfuMap.values.forEach { it.controller.abort() }
+            activeDfuMap.values.forEach { abort(it) }
             return Result.success(Unit)
         }
 
@@ -184,8 +189,36 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             Log.w(TAG, "abortDfu will abort all DFU processes")
         }
 
-        process.controller.abort()
+        abort(process)
         return Result.success(Unit)
+    }
+
+    private fun abort(process: DfuProcess) {
+        // The abort is a local broadcast, which is lost if the service has not registered its
+        // receiver yet. It is sent again once the service reports that it is connecting.
+        if (!process.hasStartedConnecting) process.abortPendingSince = dfuStarts
+        process.controller.abort()
+    }
+
+    private fun resendPendingAbort(originalAddress: String) {
+        val process = activeDfuMap[originalAddress] ?: return
+        process.hasStartedConnecting = true
+        val abortedAt = process.abortPendingSince ?: return
+        process.abortPendingSince = null
+
+        // The resend reaches every DFU service, so it would also abort a DFU started since.
+        if (abortedAt != dfuStarts) {
+            Log.w(TAG, "Not resending the abort for $originalAddress, another DFU started since.")
+            return
+        }
+
+        // The controller sends an abort only once, so use the broadcast the notification's
+        // abort action uses, which the service receives as well.
+        context.sendBroadcast(
+            Intent(DfuBaseService.BROADCAST_ACTION)
+                .setPackage(context.packageName)
+                .putExtra(DfuBaseService.EXTRA_ACTION, DfuBaseService.ACTION_ABORT)
+        )
     }
 
     /**
@@ -367,8 +400,10 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         override fun onDeviceConnected(deviceAddress: String) =
             callback.onDeviceConnected(originalAddress)
 
-        override fun onDeviceConnecting(deviceAddress: String) =
+        override fun onDeviceConnecting(deviceAddress: String) {
+            resendPendingAbort(originalAddress)
             callback.onDeviceConnecting(originalAddress)
+        }
 
         override fun onDeviceDisconnected(deviceAddress: String) =
             callback.onDeviceDisconnected(originalAddress)
