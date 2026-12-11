@@ -20,6 +20,7 @@ class FlutterBleCentralTransport extends DfuTransport {
   }) : _central = central ?? FlutterBleCentral();
 
   final FlutterBleCentral _central;
+  final Map<String, int> _attempts = {};
 
   /// How long to wait after connecting for the MTU to grow beyond 23 bytes.
   /// Windows negotiates it on its own, shortly after the link comes up.
@@ -58,13 +59,26 @@ class FlutterBleCentralTransport extends DfuTransport {
     // which Windows drops while nobody listens, and a drop during discovery
     // is not missed.
     final states = _LinkStates(_central, id);
+    final attempt = _attempts[id] = (_attempts[id] ?? 0) + 1;
+    var abandoned = false;
     try {
+      final connecting = _central.connect(address: id);
+      // Windows keeps restoring a link until it is disconnected, so one that
+      // comes up after the deadline is dropped, unless a newer connect owns it.
+      unawaited(
+        connecting.then(
+          (_) async {
+            if (abandoned && _attempts[id] == attempt) {
+              await _disconnectQuietly(id);
+            }
+          },
+          onError: (Object _) {},
+        ),
+      );
       final link = () async {
-        await _central.connect(address: id);
+        await connecting;
         await states.connected;
       }();
-      // A link that comes up after the deadline is cleared by the next
-      // connect.
       unawaited(link.then((_) {}, onError: (_) {}));
       await link.timeout(timeout);
       final services = await _central.discoverServices(id);
@@ -85,6 +99,7 @@ class FlutterBleCentralTransport extends DfuTransport {
       await connection._settleMtu(mtuSettleTime);
       return connection;
     } on Object {
+      abandoned = true;
       await states.cancel();
       await _disconnectQuietly(id);
       rethrow;
