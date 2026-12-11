@@ -119,6 +119,15 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
             result.error("DFU_ALREADY_RUNNING", "A DFU is already running for $address", address)
             return
         }
+        nordicDfu?.adjacentActiveDfu(address)?.let { adjacent ->
+            result.error(
+                "ADJACENT_DFU_RUNNING",
+                "A DFU is running for $adjacent, whose address is adjacent to $address. " +
+                    "Update these devices one after another.",
+                adjacent
+            )
+            return
+        }
 
         // Handle asset files
         var tempFirmwareFile: File? = null

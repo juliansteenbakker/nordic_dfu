@@ -121,8 +121,6 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             starter.disableMtuRequest()
         }
 
-        warnAboutAdjacentAddress(config.address)
-
         // A retry of the same device may use the bootloader address its last run did.
         recentlyFinished.values.removeAll { it.equals(config.address, ignoreCase = true) }
 
@@ -250,23 +248,15 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     /**
-     * The DFU library keys scoped listeners in a single map, so two devices with adjacent addresses
-     * overwrite each other's bootloader entry. Batch provisioned devices often have adjacent
-     * addresses, so surface this rather than silently misrouting one of them.
+     * The running DFU whose address is adjacent to [address], if any. The DFU library keys scoped
+     * listeners in a single map, so two devices with adjacent addresses overwrite each other's
+     * bootloader entry and one of them would get the other's result.
      */
-    private fun warnAboutAdjacentAddress(address: String) {
-        val adjacent = activeDfuMap.keys.firstOrNull { active ->
+    fun adjacentActiveDfu(address: String): String? =
+        activeDfuMap.keys.firstOrNull { active ->
             incrementedAddress(active).equals(address, ignoreCase = true) ||
                 incrementedAddress(address).equals(active, ignoreCase = true)
-        } ?: return
-
-        Log.w(
-            TAG,
-            "Starting DFU on $address while $adjacent is still running. Their addresses are " +
-                "adjacent, so the DFU library cannot tell their bootloaders apart and callbacks " +
-                "may be attributed to the wrong device. Update them one after another instead."
-        )
-    }
+        }
 
     /**
      * True when a scoped listener already covers [reportedAddress]. The DFU library dispatches to
