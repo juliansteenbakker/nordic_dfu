@@ -51,6 +51,7 @@ class FlutterBleCentralTransport extends DfuTransport {
         addressFormat = addressFormat ?? _defaultFormat();
 
   final FlutterBleCentral _central;
+  final Map<String, int> _attempts = {};
 
   /// How this platform names devices.
   final DeviceAddressFormat addressFormat;
@@ -154,16 +155,29 @@ class FlutterBleCentralTransport extends DfuTransport {
     // which Windows drops while nobody listens, and a drop during discovery
     // is not missed.
     final states = _LinkStates(_central, id);
+    final attempt = _attempts[id] = (_attempts[id] ?? 0) + 1;
+    var abandoned = false;
     try {
+      final connecting = _central.connect(
+        address: id,
+        timeout: timeout.inSeconds < 1 ? 1 : timeout.inSeconds,
+      );
+      // Windows keeps restoring a link until it is disconnected, so one that
+      // comes up after the deadline is dropped, unless a newer connect owns it.
+      unawaited(
+        connecting.then(
+          (_) async {
+            if (abandoned && _attempts[id] == attempt) {
+              await _disconnectQuietly(id);
+            }
+          },
+          onError: (Object _) {},
+        ),
+      );
       final link = () async {
-        await _central.connect(
-          address: id,
-          timeout: timeout.inSeconds < 1 ? 1 : timeout.inSeconds,
-        );
+        await connecting;
         await states.connected;
       }();
-      // A link that comes up after the deadline is cleared by the next
-      // connect.
       unawaited(link.then((_) {}, onError: (_) {}));
       await link.timeout(timeout);
       final services = await _central.discoverServices(id);
@@ -187,6 +201,7 @@ class FlutterBleCentralTransport extends DfuTransport {
       }
       return connection;
     } on Object {
+      abandoned = true;
       await states.cancel();
       await _disconnectQuietly(id);
       rethrow;

@@ -23,8 +23,8 @@ class DartParameters {
 
   /// Delay after creating each Secure DFU data object, before sending its
   /// data. DFU bootloaders from SDK 15 and 16 need about 400 ms to prepare
-  /// the flash, and lose packets without it. With [Duration.zero] the first
-  /// object still waits 400 ms, as on Android and iOS.
+  /// the flash, and lose packets without it. With [Duration.zero] the object
+  /// at offset 0 still waits 400 ms, as on iOS.
   final Duration dataObjectPreparationDelay;
 
   /// How often DFU is restarted after an unexpected disconnection. A restart
