@@ -377,6 +377,31 @@ void main() {
     );
   });
 
+  test('scan fails for an update joining a scan that could not start',
+      () async {
+    final central = _SimulatedCentral(FakeDfuTransport([]))
+      ..scanState = CentralBluetoothState.turnedOff;
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first = transport.scan(serviceUuids: [DfuUuids.secureService]).listen(
+      (_) {},
+      onError: (Object _) {},
+    );
+    await pumpEventQueue();
+
+    await expectLater(
+      transport
+          .scan(serviceUuids: [DfuUuids.secureService])
+          .first
+          .timeout(const Duration(seconds: 1)),
+      throwsStateError,
+    );
+    await first.cancel();
+  });
+
   test('updates a device through buttonless DFU', () async {
     final device = SimulatedDfuDevice(address: _address, mtu: 185);
     final central = _SimulatedCentral(FakeDfuTransport([device]));

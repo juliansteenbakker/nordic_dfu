@@ -70,6 +70,7 @@ class FlutterBleCentralTransport extends DfuTransport {
   // One scan serves every update running over this transport.
   final List<StreamController<DfuScanResult>> _scanListeners = [];
   StreamSubscription<ScanResult>? _scanSubscription;
+  Object? _scanFailure;
   Future<void> _scanChange = Future.value();
 
   static DeviceAddressFormat _defaultFormat() {
@@ -266,7 +267,13 @@ class FlutterBleCentralTransport extends DfuTransport {
   Future<void> _joinScan(StreamController<DfuScanResult> listener) =>
       _serializeScan(() async {
         _scanListeners.add(listener);
-        if (_scanListeners.length > 1) return;
+        if (_scanListeners.length > 1) {
+          // Joining a scan that could not start fails the same way.
+          final failure = _scanFailure;
+          if (failure != null) listener.addError(failure);
+          return;
+        }
+        _scanFailure = null;
         _scanSubscription = _central.onScanResult.listen(
           (result) {
             final address = result.device?.address;
@@ -288,11 +295,13 @@ class FlutterBleCentralTransport extends DfuTransport {
         try {
           final state = await _central.start(serviceUuids: dfuServices);
           if (_notScanning.contains(state)) {
-            listener.addError(StateError('Cannot scan: ${state.name}'));
+            _scanFailure = StateError('Cannot scan: ${state.name}');
           }
         } on Object catch (e) {
-          listener.addError(e);
+          _scanFailure = e;
         }
+        final failure = _scanFailure;
+        if (failure != null) listener.addError(failure);
       });
 
   Future<void> _leaveScan(StreamController<DfuScanResult> listener) =>
