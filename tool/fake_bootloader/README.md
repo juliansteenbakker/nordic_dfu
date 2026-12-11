@@ -9,7 +9,8 @@ implementations be tried against a real radio without a Nordic development kit.
 flutter run
 ```
 
-Press start, then update the device named `DfuTarg` with any Secure DFU package from `nrfutil`.
+Press start, then update the device that advertises the Secure DFU service (`FE59`) with any
+Secure DFU package from `nrfutil`. The advertisement has no name.
 The app checks the transfer the way a bootloader does, by CRC per object, and shows the size
 and CRC32 of each image it receives. It does not verify signatures or flash anything.
 

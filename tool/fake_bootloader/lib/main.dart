@@ -72,9 +72,15 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
       }
       await _writes?.cancel();
       _writes = _peripheral.onGattWrite.listen(_onWrite);
-      await _advertise();
+      final state = await _advertise();
+      if (state != PeripheralBluetoothState.ready) {
+        await _writes?.cancel();
+        _writes = null;
+        _addLog('Not advertising: ${state.name}');
+        return;
+      }
       if (mounted) setState(() => _running = true);
-      _addLog('Advertising as DfuTarg');
+      _addLog('Advertising the Secure DFU service');
     } on Object catch (e) {
       await _writes?.cancel();
       _writes = null;
@@ -84,11 +90,12 @@ class _FakeBootloaderPageState extends State<FakeBootloaderPage> {
     }
   }
 
-  Future<void> _advertise() async {
-    await _peripheral.start(
+  Future<PeripheralBluetoothState> _advertise() {
+    // Android leaves localName out, and the phone's name may not fit next to
+    // the 128-bit service UUID, so the advertisement carries the UUID only.
+    return _peripheral.start(
       advertiseData: const AdvertiseDataCore(
         serviceUuid: DfuUuids.secureService,
-        localName: 'DfuTarg',
       ),
       gattServer: const GattServerSettings(
         serviceUuid: DfuUuids.secureService,
