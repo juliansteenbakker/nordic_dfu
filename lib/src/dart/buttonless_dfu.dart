@@ -12,6 +12,8 @@ const _opSetName = 0x02;
 const _opResponse = 0x20;
 const _statusSuccess = 0x01;
 const _statusOpCodeNotSupported = 0x02;
+const _statusInvalidName = 0x05;
+const _maxNameLength = 20;
 
 const _buttonlessErrors = {
   0x02: 'Opcode not supported',
@@ -112,14 +114,19 @@ Future<bool> enterBootloader(
   var nameSet = false;
   try {
     // Only the variant without bond sharing can rename the bootloader.
-    if (name != null && kind == ButtonlessDfuKind.withoutBonds) {
-      final bytes = utf8.encode(name);
+    final bytes = name == null ? null : utf8.encode(name);
+    if (bytes != null && bytes.length > _maxNameLength) {
+      log?.call('The bootloader name "$name" is longer than '
+          '$_maxNameLength bytes, so it is not set');
+    } else if (bytes != null && kind == ButtonlessDfuKind.withoutBonds) {
       final status = await request([_opSetName, bytes.length, ...bytes]);
       if (status == _statusSuccess) {
         nameSet = true;
         log?.call('Bootloader will advertise as $name');
-      } else if (status == _statusOpCodeNotSupported) {
-        log?.call('Setting the bootloader name is not supported');
+      } else if (status == _statusOpCodeNotSupported ||
+          status == _statusInvalidName) {
+        log?.call('The bootloader name was not set: '
+            '${_buttonlessErrors[status]}');
       } else {
         throw remoteError(status!);
       }

@@ -37,6 +37,12 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
   /// Called by [discoverServices].
   void Function(String address)? onDiscover;
 
+  /// Completes [discoverServices] only once this completes, when set.
+  Completer<void>? discoverGate;
+
+  /// Thrown by [requestConnectionPriority].
+  Exception priorityError = PlatformException(code: 'unsupported');
+
   CentralBluetoothState scanState = CentralBluetoothState.ready;
 
   @override
@@ -102,6 +108,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
   @override
   Future<List<GattService>> discoverServices(String address) async {
     onDiscover?.call(address);
+    await discoverGate?.future;
     await pumpEventQueue();
     return _services(address);
   }
@@ -132,7 +139,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
     required String address,
     required ConnectionPriority priority,
   }) async =>
-      throw PlatformException(code: 'unsupported');
+      throw priorityError;
 
   @override
   Future<void> setCharacteristicNotification({
@@ -341,6 +348,40 @@ void main() {
     expect(central.calls.skip(calls), isEmpty);
 
     await expectLater(second, throwsA(isA<TimeoutException>()));
+  });
+
+  test('connect gives up when service discovery takes too long', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..discoverGate = Completer();
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    await expectLater(
+      transport.connect(_address, timeout: const Duration(milliseconds: 200)),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(central._connections, isEmpty);
+  });
+
+  test('ignores a connection priority the plugin does not implement', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..priorityError = MissingPluginException();
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+      mtuSettleTime: Duration.zero,
+    );
+
+    final connection = await transport.connect(
+      _address,
+      timeout: const Duration(seconds: 1),
+    );
+    await connection.requestHighConnectionPriority();
+    await connection.disconnect();
   });
 
   test('sees the link drop during service discovery', () async {

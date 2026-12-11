@@ -169,6 +169,15 @@ void main() {
       );
     });
 
+    test('rejects an empty image', () {
+      expect(
+        () => DfuPackage.fromZip(
+          zipPackage([testImage(DfuImageType.application, 0)]),
+        ),
+        throwsA(dfuError(DfuErrors.fileInvalid)),
+      );
+    });
+
     test('points MCUboot packages to SMP', () {
       expect(
         () => DfuPackage.fromZip(zipPackage([], manifest: {'files': []})),

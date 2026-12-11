@@ -133,6 +133,9 @@ class DfuPackage {
           'but missing from the package',
         );
       }
+      if (firmware.isEmpty) {
+        throw DfuException(DfuErrors.fileInvalid, '$binName is empty');
+      }
       // Legacy packages list the sizes in the entry, Secure ones in its
       // info_read_only_metadata.
       final metadata = entry['info_read_only_metadata'];

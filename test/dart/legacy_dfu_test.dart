@@ -180,6 +180,23 @@ void main() {
     );
   });
 
+  test('takes a device without a version that does not switch for the '
+      'bootloader', () async {
+    final legacy = LegacyDfuBootloader(
+      version: 0,
+      supportsExtendedProtocol: false,
+    );
+    final device = bootloader(legacy)
+      ..legacyBootloaderHasDeviceInformation = true;
+    setUpDevices([device]);
+    final image = testImage(DfuImageType.application, 2000);
+    files['fw.zip'] = zipPackage([image]);
+
+    await start();
+
+    expect(legacy.installed.single.firmware, image.firmware);
+  });
+
   test('takes a device without a version for the bootloader with forceDfu',
       () async {
     final legacy = LegacyDfuBootloader(
@@ -192,14 +209,24 @@ void main() {
     final image = testImage(DfuImageType.application, 2000);
     files['fw.zip'] = zipPackage([image]);
 
-    await expectLater(start(), failsWith(DfuErrors.deviceDisconnected));
-    expect(legacy.installed, isEmpty);
-
-    events.clear();
     await start(forceDfu: true);
 
     expect(legacy.installed.single.firmware, image.firmware);
     expect(names(), isNot(contains('onEnablingDfuMode')));
+  });
+
+  test('gives up on a bootloader that stays in an invalid state', () async {
+    final legacy = LegacyDfuBootloader()..stuck = true;
+    setUpDevices([bootloader(legacy)]);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 2000)]);
+
+    await expectLater(
+      start(),
+      failsWith(DfuErrors.remoteLegacy | 0x02),
+    );
+    // Three restarts, and no retries as if the link had dropped.
+    expect(names().where((n) => n == 'onDeviceConnected'), hasLength(4));
+    expect(names().where((n) => n == 'onDeviceDisconnected'), hasLength(1));
   });
 
   test('resets a bootloader left mid-transfer and starts over', () async {
