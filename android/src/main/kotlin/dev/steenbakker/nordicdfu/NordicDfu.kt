@@ -1,11 +1,13 @@
 package dev.steenbakker.nordicdfu
 
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import no.nordicsemi.android.dfu.DfuBaseService
 import no.nordicsemi.android.dfu.DfuBaseService.NOTIFICATION_ID
@@ -44,11 +46,27 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
     private var fallbackListenerRegistered = false
 
+    private var runningServices: Set<String> = emptySet()
+    private var runningServicesCheckedAt = 0L
+
+    /** Unknown addresses already logged as dropped, so progress events don't flood the log. */
+    private val loggedDrops: MutableSet<String> = mutableSetOf()
+
     companion object {
         private const val TAG = "[NordicDfu]"
 
         /** Bounds [recentlyFinished] to roughly one entry per parallel DFU slot. */
         private const val RECENTLY_FINISHED_LIMIT = 32
+
+        /** How long the running services may be reused for while resolving unknown addresses. */
+        private const val RUNNING_SERVICES_MAX_AGE_MS = 1000L
+
+        /**
+         * Addresses of DFUs started by any instance in this process whose last event no listener
+         * has seen yet. A DFU service outlives the engine that started it, and its final event can
+         * arrive after a new engine already started a DFU of its own.
+         */
+        private val startedAddresses: MutableSet<String> = mutableSetOf()
 
         /** DFUs started in this process, by any instance, so a resent abort can tell if it is stale. */
         private var dfuStarts = 0L
@@ -165,6 +183,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             controller = controller,
             serviceClass = serviceClass
         )
+        startedAddresses.add(config.address.uppercase(Locale.US))
     }
 
     /**
@@ -254,11 +273,45 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         activeDfuMap.clear()
         addressAliases.clear()
         recentlyFinished.clear()
+        loggedDrops.clear()
     }
 
     private fun getAvailableDfuServiceClass(): Class<out DfuBaseService>? {
+        val running = runningServiceClassNames()
         return DFU_SERVICE_CLASSES.firstOrNull { serviceClass ->
-            activeDfuMap.values.none { it.serviceClass == serviceClass }
+            activeDfuMap.values.none { it.serviceClass == serviceClass } &&
+                serviceClass.name !in running
+        }
+    }
+
+    /**
+     * A DFU service keeps running when the Flutter engine that started it is destroyed, so one
+     * started by an earlier engine may still be updating a device this instance knows nothing of.
+     */
+    @Suppress("DEPRECATION") // still returns the app's own services
+    private fun runningServiceClassNames(maxAgeMs: Long = 0): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        if (runningServicesCheckedAt == 0L || now - runningServicesCheckedAt > maxAgeMs) {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            runningServices =
+                manager.getRunningServices(Int.MAX_VALUE).map { it.service.className }.toSet()
+            runningServicesCheckedAt = now
+        }
+        return runningServices
+    }
+
+    /** True if [reportedAddress] belongs to a DFU some other instance started. */
+    private fun isStartedElsewhere(reportedAddress: String): Boolean =
+        startedAddresses.any { started ->
+            started.equals(reportedAddress, ignoreCase = true) ||
+                incrementedAddress(started).equals(reportedAddress, ignoreCase = true)
+        }
+
+    /** Called for every last event, whichever instance it belongs to. */
+    private fun forgetStarted(reportedAddress: String) {
+        startedAddresses.removeAll { started ->
+            started.equals(reportedAddress, ignoreCase = true) ||
+                incrementedAddress(started).equals(reportedAddress, ignoreCase = true)
         }
     }
 
@@ -296,11 +349,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         }
 
     /**
-     * True when a scoped listener already covers [reportedAddress]. The DFU library dispatches to
+     * The DFU whose scoped listener already covers [reportedAddress]. The DFU library dispatches to
      * it alongside [fallbackListener], so without this check events would be reported twice.
      */
-    private fun isClaimedByScopedListener(reportedAddress: String): Boolean =
-        scopedListeners.keys.any { original ->
+    private fun claimingDfu(reportedAddress: String): String? =
+        scopedListeners.keys.firstOrNull { original ->
             original.equals(reportedAddress, ignoreCase = true) ||
                 incrementedAddress(original).equals(reportedAddress, ignoreCase = true)
         }
@@ -310,10 +363,17 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * reached for bootloaders using something other than the incremented address, where the only
      * unambiguous attribution is a single running DFU. The attribution is remembered, so it stays
      * stable once another DFU starts; with several already running the event is dropped rather
-     * than risk resolving another device's result.
+     * than risk resolving another device's result. The same goes for a DFU that has not reported
+     * anything itself yet, while a DFU service this instance did not start is still running, and
+     * for events of a DFU another instance started.
      */
     private fun resolveUnclaimedAddress(reportedAddress: String): String? {
-        if (isClaimedByScopedListener(reportedAddress)) return null
+        claimingDfu(reportedAddress)?.let { original ->
+            activeDfuMap[original]?.hasReported = true
+            return null
+        }
+
+        if (isStartedElsewhere(reportedAddress)) return null
 
         val key = reportedAddress.uppercase(Locale.US)
 
@@ -333,6 +393,19 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         }
 
         val inFlight = activeDfuMap.keys.first()
+        val process = activeDfuMap.getValue(inFlight)
+        val foreignServiceRunning =
+            runningServiceClassNames(RUNNING_SERVICES_MAX_AGE_MS).any { running ->
+                running != process.serviceClass.name &&
+                    DFU_SERVICE_CLASSES.any { it.name == running }
+            }
+        if (!process.hasReported || foreignServiceRunning) {
+            if (loggedDrops.add(key)) {
+                Log.w(TAG, "Dropping DFU callbacks for unknown address $reportedAddress.")
+            }
+            return null
+        }
+
         Log.w(
             TAG,
             "DFU callback reported unknown address $reportedAddress. Its bootloader does not use " +
@@ -345,6 +418,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     /** Forgets a finished process and every address that resolved to it. */
     private fun finish(originalAddress: String) {
         activeDfuMap.remove(originalAddress)
+        forgetStarted(originalAddress)
 
         scopedListeners.remove(originalAddress)?.let {
             DfuServiceListenerHelper.unregisterProgressListener(context, it)
@@ -485,10 +559,12 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         override fun onDfuCompleted(deviceAddress: String) {
             resolveUnclaimedAddress(deviceAddress)?.let { dispatchDfuCompleted(it) }
+            forgetStarted(deviceAddress)
         }
 
         override fun onDfuAborted(deviceAddress: String) {
             resolveUnclaimedAddress(deviceAddress)?.let { dispatchDfuAborted(it) }
+            forgetStarted(deviceAddress)
         }
 
         override fun onError(
@@ -497,6 +573,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             resolveUnclaimedAddress(deviceAddress)?.let {
                 dispatchError(it, error, errorType, message)
             }
+            forgetStarted(deviceAddress)
         }
 
         override fun onProgressChanged(

@@ -15,5 +15,7 @@ data class DfuProcess(
      * missed, to the number of DFUs started at that point.
      */
     var abortPendingSince: Long? = null,
-    var hasStartedConnecting: Boolean = false
+    var hasStartedConnecting: Boolean = false,
+    /** Set once the DFU reported an event at its own address. */
+    var hasReported: Boolean = false
 )
