@@ -300,6 +300,8 @@ class DfuProcess {
           pending.then((c) => c.disconnect()).then((_) {}, onError: (_) {}),
         );
         rethrow;
+      } on DfuConnectionRefusedException {
+        rethrow;
       } on Object catch (e) {
         lastError = e;
         log?.call('Connection attempt $attempt failed: $e');
@@ -439,7 +441,7 @@ class DfuProcess {
     if (_aborted) throw const DfuAbortedException();
     if (!newAddressExpected) return previous;
 
-    final incremented = transport.bootloaderAddress(previous);
+    final incremented = transport.bootloaderAddress(previous, name: name);
     String key(String address) =>
         transport.normalizeAddress(address).toUpperCase();
     // After a buttonless jump the application's address may still show up

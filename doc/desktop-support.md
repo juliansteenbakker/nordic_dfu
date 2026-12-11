@@ -12,7 +12,7 @@ Working notes on adding Windows (then Linux and web) to `nordic_dfu`. Started
 | 3. Buttonless (with/without bonds), multi-image packages | done, branch `feat/dart-dfu-engine` |
 | 4. `flutter_ble_central` transport adapter, Windows hardware tests | adapter done, branch `feat/windows`; hardware tests open |
 | 5. `flutter_ble_central` gaps (MTU event, bond state, connection priority) | done in `flutter_ble_central`, branch `feat/windows-dfu-support`; `requestMtu` waits for the negotiation instead of adding an MTU event; needs a Windows build to verify |
-| 6. Linux, then web | not started |
+| 6. Linux, then web | done: `flutter_ble_central` 1.2.0 added Linux (BlueZ) and web (Web Bluetooth), and `nordic_dfu_ble_central` covers both |
 | 7. Legacy DFU (only if SDK 11 or older bootloaders need it) | done, branch `feat/legacy-dfu` |
 | Optional: fake bootloader on `flutter_ble_peripheral` for fault injection | not started |
 
@@ -186,9 +186,13 @@ Gaps to fix in `flutter_ble_central`:
 4. Each packet is a Dart to C++ method-channel round trip. Measure throughput
    before adding a batched write.
 
-`flutter_ble_central` has no Linux or web implementation yet. Keep the DFU
-transport an interface so `universal_ble` or `flutter_blue_plus` users can
-plug in their own adapter.
+`flutter_ble_central` gained Linux and web implementations for this, so one
+transport serves Windows, Linux and the web. Linux talks to BlueZ through
+`package:bluez`, except notifications, which come from the characteristic
+objects' own D-Bus signals: `package:bluez` reports only that a value changed,
+so two receipts in a row would both read the second. The web adds
+`requestDevice`, since pages cannot scan. The DFU transport stays an interface
+so `universal_ble` or `flutter_blue_plus` users can plug in their own adapter.
 
 `flutter_ble_peripheral` has no role in the update itself (the DFU host is a
 GATT client). Its Windows GATT server can host a fake Secure DFU bootloader
@@ -200,8 +204,8 @@ writes.
 
 `flutter_ble_central` declares `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` and
 contains Android and iOS code. `nordic_dfu` deliberately declares no Bluetooth
-permissions, so it cannot depend on `flutter_ble_central`. The Windows
-implementation is therefore a separate, non-endorsed package,
+permissions, so it cannot depend on `flutter_ble_central`. The Windows, Linux
+and web implementation is therefore a separate, non-endorsed package,
 `packages/nordic_dfu_ble_central`, which apps add next to `nordic_dfu`. The Dart
 engine itself has no native side effects and lives in `nordic_dfu`, exposed to
 implementations through `package:nordic_dfu/nordic_dfu_platform_interface.dart`
@@ -219,7 +223,7 @@ for it with the tag pattern `nordic_dfu_ble_central-v{{version}}` afterwards.
 nordic_dfu (public API, unchanged)
  └─ NordicDfuPlatform (platform interface)
      ├─ MethodChannelNordicDfu   Android, iOS, macOS (Nordic's native libraries)
-     └─ DartNordicDfu            Windows, Linux, web (dartPluginClass)
+     └─ DartNordicDfu            Windows, Linux, web (nordic_dfu_ble_central)
           ├─ DfuPackage          zip + manifest.json, multi-image
           ├─ SecureDfu           objects, CRC, PRN, resume, retries
           ├─ Buttonless          with/without bonds, address+1 or name

@@ -40,6 +40,12 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
   /// Completes [discoverServices] only once this completes, when set.
   Completer<void>? discoverGate;
 
+  /// The timeout of the last [connect], in seconds.
+  int? connectTimeout;
+
+  /// Reported by [getBondState].
+  BondState bondState = BondState.none;
+
   /// Thrown by [requestConnectionPriority].
   Exception priorityError = PlatformException(code: 'unsupported');
 
@@ -62,6 +68,7 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
     int timeout = 15,
   }) async {
     calls.add('connect $address');
+    connectTimeout = timeout;
     await connectGate?.future;
     if (_connections.containsKey(address)) {
       throw PlatformException(code: 'CONNECTION_ERROR');
@@ -215,6 +222,14 @@ class _SimulatedCentral extends Fake implements FlutterBleCentral {
   }
 
   @override
+  Future<BondState> getBondState(String address) async => bondState;
+
+  @override
+  Future<void> removeBond(String address) async {
+    calls.add('removeBond $address');
+  }
+
+  @override
   Future<CentralBluetoothState> stop() async {
     calls.add('stop');
     await _scanning?.cancel();
@@ -252,6 +267,7 @@ void main() {
 
   test('normalizeAddress turns a MAC address into the decimal form', () {
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: _SimulatedCentral(FakeDfuTransport([])),
     );
     expect(transport.normalizeAddress('C0:FF:EE:00:00:10'), _address);
@@ -262,7 +278,10 @@ void main() {
     final central = _SimulatedCentral(
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..refuseConnection = true;
-    final transport = FlutterBleCentralTransport(central: central);
+    final transport = FlutterBleCentralTransport(
+      central: central,
+      addressFormat: DeviceAddressFormat.decimal,
+    );
 
     await expectLater(
       transport.connect(_address, timeout: const Duration(milliseconds: 50)),
@@ -280,6 +299,7 @@ void main() {
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..unknownDeviceError = Exception('org.bluez.Error.UnknownObject');
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: central,
       mtuSettleTime: Duration.zero,
     );
@@ -297,7 +317,10 @@ void main() {
     final central = _SimulatedCentral(
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..connectGate = Completer();
-    final transport = FlutterBleCentralTransport(central: central);
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
 
     await expectLater(
       transport.connect(_address, timeout: const Duration(milliseconds: 50)),
@@ -346,7 +369,10 @@ void main() {
     final central = _SimulatedCentral(
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..discoverGate = Completer();
-    final transport = FlutterBleCentralTransport(central: central);
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
 
     await expectLater(
       transport.connect(_address, timeout: const Duration(milliseconds: 200)),
@@ -360,6 +386,7 @@ void main() {
       FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
     )..priorityError = MissingPluginException();
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: central,
       mtuSettleTime: Duration.zero,
     );
@@ -377,6 +404,7 @@ void main() {
     final central = _SimulatedCentral(FakeDfuTransport([device]))
       ..onDiscover = (_) => device.dropConnection();
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: central,
       mtuSettleTime: Duration.zero,
     );
@@ -394,7 +422,10 @@ void main() {
   test('scan fails when Bluetooth is off', () async {
     final central = _SimulatedCentral(FakeDfuTransport([]))
       ..scanState = CentralBluetoothState.turnedOff;
-    final transport = FlutterBleCentralTransport(central: central);
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
 
     await expectLater(
       transport.scan(serviceUuids: [DfuUuids.secureService]).first,
@@ -402,11 +433,37 @@ void main() {
     );
   });
 
+  test('scan fails for an update joining a scan that could not start',
+      () async {
+    final central = _SimulatedCentral(FakeDfuTransport([]))
+      ..scanState = CentralBluetoothState.turnedOff;
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first = transport.scan(serviceUuids: [DfuUuids.secureService]).listen(
+      (_) {},
+      onError: (Object _) {},
+    );
+    await pumpEventQueue();
+
+    await expectLater(
+      transport
+          .scan(serviceUuids: [DfuUuids.secureService])
+          .first
+          .timeout(const Duration(seconds: 1)),
+      throwsStateError,
+    );
+    await first.cancel();
+  });
+
   test('updates a device through buttonless DFU', () async {
     final device = SimulatedDfuDevice(address: _address, mtu: 185);
     final central = _SimulatedCentral(FakeDfuTransport([device]));
     final dfu = DartNordicDfu(
       transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.decimal,
         central: central,
         mtuSettleTime: Duration.zero,
       ),
@@ -437,15 +494,231 @@ void main() {
     expect(events, contains('onEnablingDfuMode'));
     expect(events.last, 'onDfuCompleted');
     // The bootloader was found by scanning and reached at address + 1.
-    expect(central.calls, contains('start ${DfuUuids.secureService}'));
+    expect(central.calls, contains('start ${dfuServices.join(',')}'));
     expect(central.calls, contains('stop'));
     expect(central.calls, contains('connect ${0xC0FFEE000011}'));
+  });
+
+  test('normalizeAddress keeps the colon form BlueZ reports', () {
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.colonHex,
+      central: _SimulatedCentral(FakeDfuTransport([])),
+    );
+    expect(
+      transport.normalizeAddress('c0:ff:ee:00:00:10'),
+      'C0:FF:EE:00:00:10',
+    );
+    expect(transport.normalizeAddress(_address), 'C0:FF:EE:00:00:10');
+    expect(
+      transport.bootloaderAddress('C0:FF:EE:00:00:10'),
+      'C0:FF:EE:00:00:11',
+    );
+  });
+
+  Future<void> reconnect(_SimulatedCentral central) async {
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.colonHex,
+      central: central,
+      mtuSettleTime: Duration.zero,
+    );
+    for (var i = 0; i < 2; i++) {
+      final connection = await transport.connect(
+        'C0:FF:EE:00:00:10',
+        timeout: const Duration(seconds: 1),
+      );
+      await connection.disconnect();
+    }
+  }
+
+  test('removes an unbonded device from BlueZ before connecting again',
+      () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: 'C0:FF:EE:00:00:10')]),
+    );
+    await reconnect(central);
+
+    expect(
+      central.calls
+          .where((c) => c.startsWith('removeBond') || c.startsWith('connect')),
+      [
+        'connect C0:FF:EE:00:00:10',
+        'removeBond C0:FF:EE:00:00:10',
+        'connect C0:FF:EE:00:00:10',
+      ],
+    );
+  });
+
+  test('keeps a bonded device in BlueZ', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: 'C0:FF:EE:00:00:10')]),
+    )..bondState = BondState.bonded;
+    await reconnect(central);
+
+    expect(central.calls.where((c) => c.startsWith('removeBond')), isEmpty);
+  });
+
+  test('rounds the connect timeout up to whole seconds', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    );
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+      mtuSettleTime: Duration.zero,
+    );
+
+    final connection = await transport.connect(
+      _address,
+      timeout: const Duration(milliseconds: 2500),
+    );
+    await connection.disconnect();
+    expect(central.connectTimeout, 3);
+  });
+
+  test('scans again for an update joining once Bluetooth is back', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    )..scanState = CentralBluetoothState.turnedOff;
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first = transport.scan(serviceUuids: [DfuUuids.secureService]).listen(
+      (_) {},
+      onError: (Object _) {},
+    );
+    await pumpEventQueue();
+    central.scanState = CentralBluetoothState.ready;
+
+    final found = await transport
+        .scan(serviceUuids: [DfuUuids.secureService])
+        .first
+        .timeout(const Duration(seconds: 1));
+    expect(found.address, _address);
+    await first.cancel();
+  });
+
+  test('shares one scan between updates', () async {
+    // A scan of the fake only ends once it has something to report.
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    );
+    final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
+      central: central,
+    );
+
+    final first =
+        transport.scan(serviceUuids: [DfuUuids.secureService]).listen((_) {});
+    final second =
+        transport.scan(serviceUuids: [DfuUuids.legacyService]).listen((_) {});
+    await pumpEventQueue();
+    await first.cancel();
+    expect(central.calls.where((c) => c.startsWith('start')), hasLength(1));
+    expect(central.calls, isNot(contains('stop')));
+
+    await second.cancel();
+    expect(central.calls.last, 'stop');
+  });
+
+  Future<String?> startWeb(DartNordicDfu dfu) => dfu.startDfu(
+        address: _address,
+        filePath: 'fw.zip',
+        name: null,
+        fileInAsset: false,
+        forceDfu: false,
+        numberOfPackets: null,
+        enableUnsafeExperimentalButtonlessServiceInSecureDfu: false,
+        androidParameters: const AndroidParameters(),
+        darwinParameters: const DarwinParameters(),
+        dartParameters: const DartParameters(
+          dataObjectPreparationDelay: Duration.zero,
+        ),
+      );
+
+  test('asks the user for the bootloader on the web', () async {
+    final device = SimulatedDfuDevice(address: _address);
+    final central = _SimulatedCentral(FakeDfuTransport([device]));
+    final picks = <List<String>>[];
+    final names = <String?>[];
+    final dfu = DartNordicDfu(
+      transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.browserId,
+        central: central,
+        pickBootloader: (services, name) async {
+          picks.add(services);
+          names.add(name);
+          // The browser lists the bootloader once it advertises.
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          return '${0xC0FFEE000011}';
+        },
+      ),
+      readFile: (_) async => _package(3000),
+      retryDelay: Duration.zero,
+    );
+
+    expect(await startWeb(dfu), _address);
+
+    expect(device.bootloader.installed.single, hasLength(3000));
+    expect(picks, [dfuServices]);
+    // The name the bootloader was given, so the user can tell it apart.
+    expect(names.single, startsWith('Dfu'));
+    expect(central.calls.where((c) => c.startsWith('start')), isEmpty);
+  });
+
+  test('asks again for a bootloader that cannot be connected to', () async {
+    final device = SimulatedDfuDevice(address: _address);
+    final central = _SimulatedCentral(FakeDfuTransport([device]));
+    final picked = ['1', '${0xC0FFEE000011}'];
+    var picks = 0;
+    final dfu = DartNordicDfu(
+      transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.browserId,
+        central: central,
+        pickBootloader: (_, __) async {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          return picked[picks++];
+        },
+      ),
+      readFile: (_) async => _package(3000),
+      retryDelay: Duration.zero,
+    );
+
+    expect(await startWeb(dfu), _address);
+    expect(picks, 2);
+  });
+
+  test('fails at once when the user closes the bootloader picker', () async {
+    final central = _SimulatedCentral(
+      FakeDfuTransport([SimulatedDfuDevice(address: _address)]),
+    );
+    var picks = 0;
+    final dfu = DartNordicDfu(
+      transport: FlutterBleCentralTransport(
+        addressFormat: DeviceAddressFormat.browserId,
+        central: central,
+        pickBootloader: (_, __) async {
+          picks++;
+          return null;
+        },
+      ),
+      readFile: (_) async => _package(3000),
+      retryDelay: Duration.zero,
+    );
+
+    await expectLater(
+      startWeb(dfu),
+      throwsA(isA<PlatformException>().having((e) => e.code, 'code', '4096')),
+    );
+    expect(picks, 1);
   });
 
   test('reports the link dropping', () async {
     final device = SimulatedDfuDevice(address: _address, buttonless: null);
     final central = _SimulatedCentral(FakeDfuTransport([device]));
     final transport = FlutterBleCentralTransport(
+      addressFormat: DeviceAddressFormat.decimal,
       central: central,
       mtuSettleTime: Duration.zero,
     );

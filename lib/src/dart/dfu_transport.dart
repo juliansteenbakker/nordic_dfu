@@ -39,10 +39,11 @@ abstract class DfuTransport {
 
   /// The address a bootloader without bond sharing advertises at after a
   /// buttonless jump from [address], or null when this transport can't tell.
+  /// [name] is the name it advertises with, when it was given one.
   ///
   /// The bootloader adds 1 to the lowest byte of the address, without carry.
   /// This handles `AA:BB:CC:DD:EE:FF` and decimal 48-bit integers.
-  String? bootloaderAddress(String address) {
+  String? bootloaderAddress(String address, {String? name}) {
     if (RegExp(r'^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$').hasMatch(address)) {
       final lastByte = int.parse(address.substring(15), radix: 16);
       final incremented = ((lastByte + 1) & 0xFF).toRadixString(16);

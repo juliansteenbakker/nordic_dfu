@@ -84,6 +84,13 @@ class DfuException implements Exception {
   String toString() => 'DfuException(0x${error.toRadixString(16)}, $message)';
 }
 
+/// A connection failure that another attempt would not fix, such as the user
+/// closing a device picker; the update fails without retrying.
+class DfuConnectionRefusedException extends DfuException {
+  /// Creates a [DfuConnectionRefusedException].
+  const DfuConnectionRefusedException(super.error, super.message, {super.type});
+}
+
 /// The device disconnected while a request was pending.
 class DfuDisconnectedException extends DfuException {
   /// Creates a [DfuDisconnectedException].

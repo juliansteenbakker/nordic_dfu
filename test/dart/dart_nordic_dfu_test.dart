@@ -481,6 +481,35 @@ void main() {
     );
   });
 
+  test('tries to connect again after a failed attempt', () async {
+    final device = SimulatedDfuDevice(address: _address, buttonless: null);
+    final failing =
+        _FailingTransport([device], const DfuDisconnectedException());
+    setUpDevices([], fakeTransport: failing);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    expect(await start(), _address);
+    expect(failing.attempts, 2);
+    // Retried as a connection attempt, not as a link lost mid-update.
+    expect(names().where((n) => n == 'onDeviceConnecting'), hasLength(1));
+  });
+
+  test('does not connect again after a refused connection', () async {
+    final device = SimulatedDfuDevice(address: _address, buttonless: null);
+    final failing = _FailingTransport(
+      [device],
+      const DfuConnectionRefusedException(
+        DfuErrors.deviceDisconnected,
+        'No device was picked',
+      ),
+    );
+    setUpDevices([], fakeTransport: failing);
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 3000)]);
+
+    await expectLater(start(), failsWith(DfuErrors.deviceDisconnected));
+    expect(failing.attempts, 1);
+  });
+
   test('aborts while connecting', () async {
     final device = SimulatedDfuDevice(address: _address, buttonless: null);
     final hanging = _HangingTransport([device]);
@@ -576,5 +605,22 @@ class _HangingTransport extends FakeDfuTransport {
     final connection = await super.connect(address, timeout: timeout);
     connected.complete(connection);
     return connection;
+  }
+}
+
+/// A transport whose first connect fails with [error].
+class _FailingTransport extends FakeDfuTransport {
+  _FailingTransport(super.devices, this.error);
+
+  final Exception error;
+  int attempts = 0;
+
+  @override
+  Future<DfuConnection> connect(
+    String address, {
+    required Duration timeout,
+  }) async {
+    if (++attempts == 1) throw error;
+    return await super.connect(address, timeout: timeout);
   }
 }
