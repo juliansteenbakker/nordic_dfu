@@ -95,7 +95,9 @@ The file does not need a `.zip` extension. Firmware downloaded to a temporary fi
 | `FILE_NOT_FOUND` | The path or asset does not exist. The details field carries the path that was checked. |
 | `INVALID_FIRMWARE` | The file exists but is not a valid Distribution packet. The details field carries the reason from the DFU library, for example a missing `manifest.json`. |
 | `ABNORMAL_PARAMETER` | `address` or `filePath` was missing from the call. |
-| `DFU_START_ERROR` | The DFU library refused to start, for example on a malformed device address. |
+| `DEVICE_ADDRESS_ERROR` | `address` is not a valid device address: a MAC address on Android, a peripheral identifier UUID on iOS and macOS. |
+| `DFU_START_ERROR` | Android only: the DFU library refused to start. |
+| `PERMISSION_DENIED` | Android 12 and newer only: the `BLUETOOTH_CONNECT` permission has not been granted. |
 | `DFU_ALREADY_RUNNING` | A DFU is already running for this address. The running update is not affected. The address stays busy until that DFU reports `onDfuCompleted`, `onDfuAborted` or `onError`; if the DFU service stops without reporting any of them, the address stays busy until the app restarts. |
 
 On Android, assets are copied into the app's cache directory before the update and the copy is
