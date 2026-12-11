@@ -93,7 +93,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         config.startAsForegroundService?.let { starter.setForeground(it) }
         config.keepBond?.let { starter.setKeepBond(it) }
         config.restoreBond?.let { starter.setRestoreBond(it) }
-        config.packetReceiptNotificationsEnabled?.let {
+        // The library ignores the PRN value unless PRNs are enabled explicitly. A top-level
+        // numberOfPackets of 0 disables them, as it does on iOS.
+        val prnEnabled = config.packetReceiptNotificationsEnabled
+            ?: config.numberOfPackets?.let { it > 0 }
+        prnEnabled?.let {
             starter.setPacketsReceiptNotificationsEnabled(it)
         }
         config.numberOfPackets?.let {
