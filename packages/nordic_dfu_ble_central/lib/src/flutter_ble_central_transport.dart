@@ -50,6 +50,7 @@ class FlutterBleCentralTransport extends DfuTransport {
     required Duration timeout,
   }) async {
     final id = normalizeAddress(address);
+    final elapsed = Stopwatch()..start();
 
     // A link that dropped stays registered until it is disconnected, and a
     // connect to a registered address is refused.
@@ -81,7 +82,8 @@ class FlutterBleCentralTransport extends DfuTransport {
       }();
       unawaited(link.then((_) {}, onError: (_) {}));
       await link.timeout(timeout);
-      final services = await _central.discoverServices(id);
+      final services =
+          await _central.discoverServices(id).timeout(timeout - elapsed.elapsed);
       final connection = _FlutterBleCentralConnection(
         _central,
         address,
@@ -223,10 +225,14 @@ class _FlutterBleCentralConnection extends DfuConnection {
 
   Future<void> _settleMtu(Duration settleTime) async {
     final deadline = DateTime.now().add(settleTime);
-    while (!_disconnected.isCompleted &&
-        await mtu <= 23 &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+    try {
+      while (!_disconnected.isCompleted &&
+          await mtu.timeout(deadline.difference(DateTime.now())) <= 23 &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    } on TimeoutException {
+      // Writes use whatever MTU the link ends up with.
     }
   }
 
@@ -275,8 +281,8 @@ class _FlutterBleCentralConnection extends DfuConnection {
         address: _id,
         priority: ConnectionPriority.high,
       );
-    } on PlatformException {
-      // Not available on every Windows version.
+    } on Object {
+      // Optional, and not available on every platform or Windows version.
     }
   }
 
