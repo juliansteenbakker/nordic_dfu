@@ -56,16 +56,12 @@ class DfuEventHandler {
   });
 
   /// Callback triggered when the device has successfully connected.
-  ///
-  /// Not available on iOS/Darwin
   DfuCallback? onDeviceConnected;
 
   /// Callback triggered when the connection process to the device is ongoing.
   DfuCallback? onDeviceConnecting;
 
   /// Callback triggered when the device has been disconnected.
-  ///
-  /// Not available on iOS/Darwin
   DfuCallback? onDeviceDisconnected;
 
   /// Callback triggered when the disconnection process from the device is ongoing.
