@@ -234,6 +234,31 @@ void main() {
     expect(legacy.installed.single.firmware, image.firmware);
   });
 
+  test('aborts while pausing before a restart', () async {
+    final legacy = LegacyDfuBootloader()..inProgress = true;
+    setUpDevices([bootloader(legacy)]);
+    dfu = DartNordicDfu(
+      transport: transport,
+      readFile: (path) async => files[path]!,
+      retryDelay: const Duration(seconds: 30),
+    );
+    files['fw.zip'] = zipPackage([testImage(DfuImageType.application, 2000)]);
+
+    final aborted = expectLater(
+      start().timeout(const Duration(seconds: 5)),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'DFU_ABORTED'),
+      ),
+    );
+    while (!controlPointWrites().contains('06')) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await dfu.abortDfu(address: _address);
+
+    await aborted;
+  });
+
   test(
     'starts over as soon as a receipt shows lost packets',
     () async {
