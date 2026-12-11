@@ -256,6 +256,8 @@ public class NordicDfuPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Log
 
     //MARK: - LoggerDelegate
     public func logWith(_ level: LogLevel, message: String) {
+        // Debug and verbose messages are logged for every data packet.
+        guard level.rawValue >= LogLevel.info.rawValue else { return }
         print("\(level.name()): \(message)")
     }
 }
