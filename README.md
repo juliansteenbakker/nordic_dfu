@@ -27,6 +27,13 @@ For more info about the DFU process, see: [Resources](#resources)
 
 You can pass an absolute file path or asset file to `NordicDfu`
 
+The device address is the MAC address on Android, and the peripheral identifier UUID
+(`CBPeripheral.identifier`, for example `E621E1F8-C36C-495A-93FC-0C247A3E6E5F`) on iOS and macOS,
+where apps never see the MAC address. Use the identifier your BLE scanning plugin reports, such as
+`remoteId` in flutter_blue_plus. On iOS and macOS the device must also have been discovered by the
+system before, for example by a scan in your app; otherwise `startDfu` fails with error `203`,
+"Could not obtain peripheral instance".
+
 ##### Use absolute file path
 
 ```dart
@@ -153,6 +160,25 @@ Previously the plugin declared `BLUETOOTH_SCAN`, `ACCESS_FINE_LOCATION` and
 up). If your app relies on those and does not declare them itself, add them as shown above, or
 scanning stops working after upgrading. Apps that were fighting the old declarations with
 `tools:maxSdkVersion` or `tools:node="remove"` can delete those workarounds.
+
+## iOS and macOS setup
+
+Add a Bluetooth usage description to your app's `Info.plist` (`ios/Runner/Info.plist` and
+`macos/Runner/Info.plist`). Without it the system terminates the app as soon as the plugin starts
+using Bluetooth:
+
+```xml
+<key>NSBluetoothAlwaysUsageDescription</key>
+<string>This app uses Bluetooth to update the firmware of your device.</string>
+```
+
+Sandboxed macOS apps also need the Bluetooth entitlement in both
+`macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`:
+
+```xml
+<key>com.apple.security.device.bluetooth</key>
+<true/>
+```
 
 ## Parallel DFU
 

@@ -76,6 +76,9 @@ class NordicDfu {
   static const _terminalEvents = {'onDfuCompleted', 'onDfuAborted', 'onError'};
 
   /// Starts the DFU process.
+  ///
+  /// [address] is the MAC address on Android and the peripheral identifier
+  /// UUID on iOS and macOS.
   Future<String?> startDfu(
     String address,
     String filePath, {
