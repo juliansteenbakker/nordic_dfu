@@ -69,7 +69,11 @@ class NordicDfu {
 
     final handler = _eventHandlerMap[address];
     handler?.dispatchEvent(key, values, address);
+
+    if (_terminalEvents.contains(key)) _eventHandlerMap.remove(address);
   }
+
+  static const _terminalEvents = {'onDfuCompleted', 'onDfuAborted', 'onError'};
 
   /// Starts the DFU process.
   Future<String?> startDfu(
@@ -86,6 +90,7 @@ class NordicDfu {
   }) {
     // While a DFU runs for this address its handler stays in place, so a second
     // start that the platform rejects does not take over the running one's events.
+    // The handler is dropped on the DFU's last event.
     final handler = DfuEventHandler(
       onDeviceConnected: dfuEventHandler?.onDeviceConnected,
       onDeviceConnecting: dfuEventHandler?.onDeviceConnecting,
@@ -119,10 +124,12 @@ class NordicDfu {
     });
     if (isRunning) return result;
 
-    return result.whenComplete(() {
+    // A start the platform rejects right away sends no events at all.
+    return result.onError<Object>((error, stackTrace) {
       if (identical(_eventHandlerMap[address], handler)) {
         _eventHandlerMap.remove(address);
       }
+      Error.throwWithStackTrace(error, stackTrace);
     });
   }
 

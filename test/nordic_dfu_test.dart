@@ -74,7 +74,30 @@ void main() {
     expect(second, isEmpty);
   });
 
-  test('the handler is removed once the start settles', () async {
+  test('events after the start completes still reach the handler', () async {
+    final progress = <String>[];
+    final completed = <String>[];
+
+    final result = NordicDfu().startDfu(
+      address,
+      'firmware.zip',
+      dfuEventHandler: DfuEventHandler(
+        onDfuProcessStarting: progress.add,
+        onDfuCompleted: completed.add,
+      ),
+    );
+    running.remove(address)!.complete(address);
+    expect(await result, address);
+
+    await sendEvent({'onDfuProcessStarting': address});
+    await sendEvent({'onDfuCompleted': address});
+    await sendEvent({'onDfuCompleted': address});
+
+    expect(progress, [address]);
+    expect(completed, [address]);
+  });
+
+  test('the handler is removed when a start fails', () async {
     final first = <String>[];
     final third = <String>[];
 

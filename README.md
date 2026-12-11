@@ -96,7 +96,7 @@ The file does not need a `.zip` extension. Firmware downloaded to a temporary fi
 | `INVALID_FIRMWARE` | The file exists but is not a valid Distribution packet. The details field carries the reason from the DFU library, for example a missing `manifest.json`. |
 | `ABNORMAL_PARAMETER` | `address` or `filePath` was missing from the call. |
 | `DFU_START_ERROR` | The DFU library refused to start, for example on a malformed device address. |
-| `DFU_ALREADY_RUNNING` | A DFU is already running for this address. The running update is not affected. |
+| `DFU_ALREADY_RUNNING` | A DFU is already running for this address. The running update is not affected. The address stays busy until that DFU reports `onDfuCompleted`, `onDfuAborted` or `onError`; if the DFU service stops without reporting any of them, the address stays busy until the app restarts. |
 
 On Android, assets are copied into the app's cache directory before the update and the copy is
 deleted once the DFU finishes, fails, or is aborted.
