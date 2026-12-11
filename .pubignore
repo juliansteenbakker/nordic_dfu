@@ -121,3 +121,6 @@ app.*.symbols
 # Published as their own packages. Pub applies this file to them too, so
 # their publish workflow removes it first.
 packages/
+
+# Test tools, not part of the package.
+tool/
