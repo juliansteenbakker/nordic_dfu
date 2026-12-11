@@ -18,6 +18,7 @@ const _opResponse = 0x10;
 const _opReceipt = 0x11;
 
 const _statusSuccess = 1;
+
 /// The Legacy DFU status for a request the bootloader cannot take now.
 const legacyStatusInvalidState = 2;
 const _statusNotSupported = 3;
