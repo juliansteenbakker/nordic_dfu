@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -13,9 +14,13 @@ const List<String> dfuServices = [
 ];
 
 /// Asks the user to pick the device that came up in DFU mode, by calling
-/// `requestDevice` with [services]. Returns the picked device's address, or
+/// `requestDevice` with [services], or with [name] as the name prefix when
+/// the bootloader was given one. Returns the picked device's address, or
 /// null when the user closed the picker.
-typedef BootloaderPicker = Future<String?> Function(List<String> services);
+typedef BootloaderPicker = Future<String?> Function(
+  List<String> services,
+  String? name,
+);
 
 /// How a platform names devices in `flutter_ble_central`.
 enum DeviceAddressFormat {
@@ -66,6 +71,9 @@ class FlutterBleCentralTransport extends DfuTransport {
 
   /// Picked bootloaders, by the key [bootloaderAddress] made for them.
   final Map<String, String> _bootloaders = {};
+
+  /// The names bootloaders advertise, by the same key.
+  final Map<String, String?> _bootloaderNames = {};
 
   // One scan serves every update running over this transport.
   final List<StreamController<DfuScanResult>> _scanListeners = [];
@@ -133,12 +141,14 @@ class FlutterBleCentralTransport extends DfuTransport {
   }
 
   @override
-  String? bootloaderAddress(String address) {
+  String? bootloaderAddress(String address, {String? name}) {
     if (addressFormat != DeviceAddressFormat.browserId) {
       return super.bootloaderAddress(normalizeAddress(address));
     }
     // The browser cannot know the bootloader's id until the user picks it.
-    return '$_bootloaderPrefix$address';
+    final key = '$_bootloaderPrefix$address';
+    _bootloaderNames[key] = name;
+    return key;
   }
 
   @override
@@ -152,6 +162,13 @@ class FlutterBleCentralTransport extends DfuTransport {
     // A link that dropped stays registered until it is disconnected, and a
     // connect to a registered address is refused.
     await _disconnectQuietly(id);
+    // BlueZ keeps the services of a device it saw before, but a bootloader
+    // at the application's address has others. Unless it is bonded, it is
+    // removed so they are read again.
+    if (addressFormat == DeviceAddressFormat.colonHex &&
+        _attempts.containsKey(id)) {
+      await _forgetUnbonded(id);
+    }
 
     // Listening from the start keeps the connection state events flowing,
     // which Windows drops while nobody listens, and a drop during discovery
@@ -162,7 +179,7 @@ class FlutterBleCentralTransport extends DfuTransport {
     try {
       final connecting = _central.connect(
         address: id,
-        timeout: timeout.inSeconds < 1 ? 1 : timeout.inSeconds,
+        timeout: max(1, (timeout.inMilliseconds / 1000).ceil()),
       );
       // Windows keeps restoring a link until it is disconnected, so one that
       // comes up after the deadline is dropped, unless a newer connect owns it.
@@ -182,8 +199,9 @@ class FlutterBleCentralTransport extends DfuTransport {
       }();
       unawaited(link.then((_) {}, onError: (_) {}));
       await link.timeout(timeout);
-      final services =
-          await _central.discoverServices(id).timeout(timeout - elapsed.elapsed);
+      final services = await _central
+          .discoverServices(id)
+          .timeout(timeout - elapsed.elapsed);
       final connection = _FlutterBleCentralConnection(
         _central,
         address,
@@ -207,6 +225,9 @@ class FlutterBleCentralTransport extends DfuTransport {
       abandoned = true;
       await states.cancel();
       await _disconnectQuietly(id);
+      // The user may have picked the wrong device; the next attempt asks
+      // again.
+      _bootloaders.remove(address);
       rethrow;
     }
   }
@@ -224,22 +245,32 @@ class FlutterBleCentralTransport extends DfuTransport {
     if (picked != null) return picked;
     final picker = pickBootloader;
     if (picker == null) {
-      throw const DfuException(
+      throw const DfuConnectionRefusedException(
         DfuErrors.deviceDisconnected,
         'The bootloader came up at a new address; set pickBootloader so the '
         'user can pick it',
         type: DfuErrorType.communicationState,
       );
     }
-    final id = await picker(dfuServices);
+    final id = await picker(dfuServices, _bootloaderNames[address]);
     if (id == null) {
-      throw const DfuException(
+      throw const DfuConnectionRefusedException(
         DfuErrors.deviceDisconnected,
         'No bootloader was picked',
         type: DfuErrorType.communicationState,
       );
     }
     return _bootloaders[address] = id;
+  }
+
+  Future<void> _forgetUnbonded(String id) async {
+    try {
+      if (await _central.getBondState(id) == BondState.none) {
+        await _central.removeBond(id);
+      }
+    } on Object {
+      // BlueZ may not know the device; then nothing is cached either.
+    }
   }
 
   Future<void> _disconnectQuietly(String id) async {
@@ -270,12 +301,13 @@ class FlutterBleCentralTransport extends DfuTransport {
       _serializeScan(() async {
         _scanListeners.add(listener);
         if (_scanListeners.length > 1) {
-          // Joining a scan that could not start fails the same way.
+          // A scan that could not start is tried again, as Bluetooth may be
+          // back on.
+          if (_scanFailure != null) await _startScan();
           final failure = _scanFailure;
           if (failure != null) listener.addError(failure);
           return;
         }
-        _scanFailure = null;
         _scanSubscription = _central.onScanResult.listen(
           (result) {
             final address = result.device?.address;
@@ -294,17 +326,22 @@ class FlutterBleCentralTransport extends DfuTransport {
             }
           },
         );
-        try {
-          final state = await _central.start(serviceUuids: dfuServices);
-          if (_notScanning.contains(state)) {
-            _scanFailure = StateError('Cannot scan: ${state.name}');
-          }
-        } on Object catch (e) {
-          _scanFailure = e;
-        }
+        await _startScan();
         final failure = _scanFailure;
         if (failure != null) listener.addError(failure);
       });
+
+  Future<void> _startScan() async {
+    _scanFailure = null;
+    try {
+      final state = await _central.start(serviceUuids: dfuServices);
+      if (_notScanning.contains(state)) {
+        _scanFailure = StateError('Cannot scan: ${state.name}');
+      }
+    } on Object catch (e) {
+      _scanFailure = e;
+    }
+  }
 
   Future<void> _leaveScan(StreamController<DfuScanResult> listener) =>
       _serializeScan(() async {

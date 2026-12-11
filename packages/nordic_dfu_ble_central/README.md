@@ -41,9 +41,12 @@ for a file the user picked:
 final address = await NordicDfuBleCentral.transport.requestDevice(); // on a button press
 
 // A bootloader without bond sharing comes up as a new device, which the user picks too.
-NordicDfuBleCentral.transport.pickBootloader = (services) async {
+NordicDfuBleCentral.transport.pickBootloader = (services, name) async {
   // Show a dialog with a button that calls:
-  return NordicDfuBleCentral.transport.requestDevice(services: services);
+  return NordicDfuBleCentral.transport.requestDevice(
+    services: name == null ? services : const [],
+    namePrefix: name,
+  );
 };
 
 await NordicDfu().startDfu(address!, blobUrl);
@@ -71,6 +74,7 @@ so packets are sent at 20 bytes.
   while an update runs.
 - The update takes over the device's connection: a `flutter_ble_central` connection your app
   holds to it is closed when the update starts.
-- Linux caches a device's services. A bootloader that keeps the application's address, as with
-  bond sharing or Legacy DFU, must send Service Changed or support GATT caching so its services
-  are found.
+- Linux caches a device's services. Before connecting to a device again, the update removes it
+  from BlueZ unless it is bonded, so a bootloader at the application's address shows its own
+  services. A bonded bootloader that keeps the address, as with bond sharing, must send Service
+  Changed.
