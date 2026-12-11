@@ -130,6 +130,10 @@ jobs:
       - name: Lint Code
         run: flutter analyze ${{ matrix.analyze-paths }}
 
+      - name: Run Tests
+        if: matrix.name == 'latest'
+        run: flutter test
+
   formatting:
     name: Formatting
     needs: analysis
