@@ -166,6 +166,36 @@ jobs:
       - name: Check Code Formatting
         run: dart format --set-exit-if-changed .
 
+  windows_package:
+    name: Windows Package
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/nordic_dfu_ble_central
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies
+        run: |
+          flutter pub get
+          (cd example && flutter pub get)
+
+      - name: Lint Code
+        run: flutter analyze .
+
+      - name: Run Tests
+        run: flutter test
+
   # The jobs below build the example app on every platform the plugin
   # supports. `flutter analyze` never compiles the Kotlin or Swift sources, so
   # these are the only jobs that catch a broken native change.
@@ -256,3 +286,32 @@ jobs:
       - name: Build Example App
         working-directory: example
         run: flutter build macos --debug
+
+  build_windows:
+    name: Windows Build
+    needs: formatting
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      # Newer Windows runner images ship without unzip, which flutter-action
+      # needs whenever the Flutter cache misses.
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build windows --debug

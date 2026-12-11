@@ -10,7 +10,7 @@ Working notes on adding Windows (then Linux and web) to `nordic_dfu`. Started
 | 1. Platform interface refactor (no behaviour change) | done, branch `refactor/platform-interface` |
 | 2. Pure-Dart DFU engine: package parsing + Secure DFU, fake bootloader tests | done, branch `feat/dart-dfu-engine` |
 | 3. Buttonless (with/without bonds), multi-image packages | done, branch `feat/dart-dfu-engine` |
-| 4. `flutter_ble_central` transport adapter, Windows hardware tests | not started |
+| 4. `flutter_ble_central` transport adapter, Windows hardware tests | adapter done, branch `feat/windows`; hardware tests open |
 | 5. `flutter_ble_central` gaps (MTU event, bond state, connection priority) | not started |
 | 6. Linux, then web | not started |
 | 7. Legacy DFU (only if SDK 11 or older bootloaders need it) | not started |
@@ -195,6 +195,23 @@ GATT client). Its Windows GATT server can host a fake Secure DFU bootloader
 for fault injection tests. It cannot change its address, so the address+1
 reconnect cannot be simulated, and its timing does not match real flash
 writes.
+
+## Packaging
+
+`flutter_ble_central` declares `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` and
+contains Android and iOS code. `nordic_dfu` deliberately declares no Bluetooth
+permissions, so it cannot depend on `flutter_ble_central`. The Windows
+implementation is therefore a separate, non-endorsed package,
+`packages/nordic_dfu_ble_central`, which apps add next to `nordic_dfu`. The Dart
+engine itself has no native side effects and lives in `nordic_dfu`, exposed to
+implementations through `package:nordic_dfu/nordic_dfu_platform_interface.dart`
+and to tests through `package:nordic_dfu/nordic_dfu_testing.dart`.
+
+Releases: `nordic_dfu_ble_central` is a second release-please component, tagged
+`nordic_dfu_ble_central-v<version>` and published by `publish-ble-central.yml`. Its
+first version has to be published by hand, since pub.dev only allows
+automated publishing for a package that exists; configure trusted publishing
+for it with the tag pattern `nordic_dfu_ble_central-v{{version}}` afterwards.
 
 ## Architecture
 

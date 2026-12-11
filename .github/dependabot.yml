@@ -91,6 +91,38 @@ updates:
       prefix: chore
       include: scope
 
+  - package-ecosystem: pub
+    directory: /packages/nordic_dfu_ble_central
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: nordic_dfu
+    commit-message:
+      prefix: deps
+      prefix-development: chore
+
+  - package-ecosystem: pub
+    directory: /packages/nordic_dfu_ble_central/example
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: nordic_dfu
+      - dependency-name: nordic_dfu_ble_central
+    groups:
+      windows-example-dart:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: chore
+      include: scope
+
   # Directory must hold Package.swift. Note that the CocoaPods pin on
   # NordicDFU in darwin/nordic_dfu.podspec is not covered: Dependabot has no
   # CocoaPods support, so that one has to be bumped by hand to match. The
