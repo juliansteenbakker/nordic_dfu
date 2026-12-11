@@ -82,8 +82,9 @@ class FlutterBleCentralTransport extends DfuTransport {
       }();
       unawaited(link.then((_) {}, onError: (_) {}));
       await link.timeout(timeout);
-      final services =
-          await _central.discoverServices(id).timeout(timeout - elapsed.elapsed);
+      final services = await _central
+          .discoverServices(id)
+          .timeout(timeout - elapsed.elapsed);
       final connection = _FlutterBleCentralConnection(
         _central,
         address,
