@@ -123,6 +123,9 @@ class DfuPackage {
           'but missing from the package',
         );
       }
+      if (firmware.isEmpty) {
+        throw DfuException(DfuErrors.fileInvalid, '$binName is empty');
+      }
       images.add(
         DfuImage(type: type, firmware: firmware, initPacket: initPacket),
       );
