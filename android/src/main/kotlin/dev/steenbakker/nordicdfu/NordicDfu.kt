@@ -35,8 +35,11 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     /** Bootloader address -> original address, learned at runtime by [fallbackListener]. */
     private val addressAliases: MutableMap<String, String> = mutableMapOf()
 
-    /** Every address form of recently finished processes, so late events are not re-attributed. */
-    private val recentlyFinished: MutableSet<String> = LinkedHashSet()
+    /**
+     * Every address form of recently finished processes, so late events are not re-attributed,
+     * mapped to the original address it belonged to.
+     */
+    private val recentlyFinished: MutableMap<String, String> = LinkedHashMap()
 
     private var fallbackListenerRegistered = false
 
@@ -65,8 +68,8 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * @return true if started successfully, false otherwise
      */
     fun startDfu(config: DfuConfig): Result<Unit> = runCatching {
-        // The DFU library throws on a malformed address, and starting the service can fail too.
-        // Both are reported through the returned Result, so no exception reaches the method channel.
+        // Starting the service can throw, for example when no slot is free. This is reported
+        // through the returned Result, so no exception reaches the method channel.
         try {
             start(config)
         } catch (throwable: Throwable) {
@@ -76,7 +79,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
     }
 
     private fun start(config: DfuConfig) {
-        val starter = DfuServiceInitiator(config.address).setZip(config.filePath)
+        // Android only accepts upper case addresses. Callbacks keep the caller's form.
+        val deviceAddress = config.address.uppercase(Locale.US)
+        val starter = DfuServiceInitiator(deviceAddress).setZip(config.filePath)
 
         // Configure DFU service initiator
         config.name?.let { starter.setDeviceName(it) }
@@ -116,11 +121,14 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             starter.disableMtuRequest()
         }
 
+        // A retry of the same device may use the bootloader address its last run did.
+        recentlyFinished.values.removeAll { it.equals(config.address, ignoreCase = true) }
+
         // Registers under both this address and the incremented one, so the listener keeps
         // receiving events after the device reboots into its bootloader.
         val scopedListener = ScopedDfuProgressListener(config.address)
         scopedListeners[config.address] = scopedListener
-        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, config.address)
+        DfuServiceListenerHelper.registerProgressListener(context, scopedListener, deviceAddress)
 
         if (!fallbackListenerRegistered) {
             DfuServiceListenerHelper.registerProgressListener(context, fallbackListener)
@@ -180,7 +188,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
      * Check if there's an active DFU process for the given address
      */
     fun hasActiveDfu(address: String): Boolean {
-        return activeDfuMap.containsKey(address)
+        return activeDfuMap.keys.any { it.equals(address, ignoreCase = true) }
     }
 
     /**
@@ -276,7 +284,7 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
             if (activeDfuMap.containsKey(original)) return original
         }
 
-        if (recentlyFinished.contains(key)) return null
+        if (recentlyFinished.containsKey(key)) return null
 
         if (activeDfuMap.size != 1) {
             Log.w(
@@ -307,22 +315,22 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
 
         // Remember every form this address could still arrive as, so a late event is dropped
         // instead of being attributed to whichever DFU runs next.
-        rememberFinished(originalAddress.uppercase(Locale.US))
-        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US))
+        rememberFinished(originalAddress.uppercase(Locale.US), originalAddress)
+        rememberFinished(incrementedAddress(originalAddress).uppercase(Locale.US), originalAddress)
         addressAliases.entries
             .filter { it.value.equals(originalAddress, ignoreCase = true) }
             .map { it.key }
             .forEach {
-                rememberFinished(it)
+                rememberFinished(it, originalAddress)
                 addressAliases.remove(it)
             }
     }
 
-    private fun rememberFinished(address: String) {
+    private fun rememberFinished(address: String, originalAddress: String) {
         recentlyFinished.remove(address) // re-insert so it counts as the most recent entry
-        recentlyFinished.add(address)
+        recentlyFinished[address] = originalAddress
         while (recentlyFinished.size > RECENTLY_FINISHED_LIMIT) {
-            recentlyFinished.remove(recentlyFinished.first())
+            recentlyFinished.remove(recentlyFinished.keys.first())
         }
     }
 
