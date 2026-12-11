@@ -8,7 +8,7 @@ environment:
 
 dependencies:
   collection: ^1.19.0
-  file_picker: ^12.0.0
+  file_picker: ^13.1.0
   flutter:
     sdk: flutter
   flutter_blue_plus: ^2.3.12
@@ -19,7 +19,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  very_good_analysis: ^10.3.0
+  very_good_analysis: ^11.0.0
 
 flutter:
   uses-material-design: true

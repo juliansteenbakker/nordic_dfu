@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nordic_dfu/src/dfu_event_handler.dart';
 import 'package:nordic_dfu/src/parameters/android_parameters.dart';
@@ -70,9 +69,16 @@ class NordicDfu {
 
     final handler = _eventHandlerMap[address];
     handler?.dispatchEvent(key, values, address);
+
+    if (_terminalEvents.contains(key)) _eventHandlerMap.remove(address);
   }
 
+  static const _terminalEvents = {'onDfuCompleted', 'onDfuAborted', 'onError'};
+
   /// Starts the DFU process.
+  ///
+  /// [address] is the MAC address on Android and the peripheral identifier
+  /// UUID on iOS and macOS.
   Future<String?> startDfu(
     String address,
     String filePath, {
@@ -84,8 +90,11 @@ class NordicDfu {
     AndroidParameters androidParameters = const AndroidParameters(),
     DarwinParameters darwinParameters = const DarwinParameters(),
     DfuEventHandler? dfuEventHandler,
-  }) async {
-    _eventHandlerMap[address] = DfuEventHandler(
+  }) {
+    // While a DFU runs for this address its handler stays in place, so a second
+    // start that the platform rejects does not take over the running one's events.
+    // The handler is dropped on the DFU's last event.
+    final handler = DfuEventHandler(
       onDeviceConnected: dfuEventHandler?.onDeviceConnected,
       onDeviceConnecting: dfuEventHandler?.onDeviceConnecting,
       onDeviceDisconnected: dfuEventHandler?.onDeviceDisconnected,
@@ -99,10 +108,12 @@ class NordicDfu {
       onError: dfuEventHandler?.onError,
       onProgressChanged: dfuEventHandler?.onProgressChanged,
     );
+    final isRunning = _eventHandlerMap.containsKey(address);
+    if (!isRunning) _eventHandlerMap[address] = handler;
 
     _ensureEventStreamSetup();
 
-    return _methodChannel.invokeMethod('startDfu', {
+    final result = _methodChannel.invokeMethod<String>('startDfu', {
       'address': address,
       'filePath': filePath,
       'name': name,
@@ -114,10 +125,19 @@ class NordicDfu {
       ...androidParameters.toJson(),
       ...darwinParameters.toJson(),
     });
+    if (isRunning) return result;
+
+    // A start the platform rejects right away sends no events at all.
+    return result.onError<Object>((error, stackTrace) {
+      if (identical(_eventHandlerMap[address], handler)) {
+        _eventHandlerMap.remove(address);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    });
   }
 
   /// Aborts the DFU process.
-  Future<String?> abortDfu({String? address}) async {
+  Future<String?> abortDfu({String? address}) {
     if (address != null && Platform.isAndroid) {
       debugPrint(
         '[NordicDfu:abortDfu] Warning: aborting all DFU processes on Android',

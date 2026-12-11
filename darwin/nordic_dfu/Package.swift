@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "nordic_dfu",
     platforms: [
-        .iOS("11.0"),
+        .iOS("12.0"),
         .macOS("10.15")
     ],
     products: [

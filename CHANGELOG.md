@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.1.1](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.1.0...v8.1.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **android:** apply numberOfPackets without packetReceiptNotificationsEnabled ([#350](https://github.com/juliansteenbakker/nordic_dfu/issues/350)) ([5d9ff65](https://github.com/juliansteenbakker/nordic_dfu/commit/5d9ff65322b2c2387cd1ee7696c635f9a46c0bf2))
+* **android:** declare NotificationActivity so the DFU notification opens the app ([#351](https://github.com/juliansteenbakker/nordic_dfu/issues/351)) ([c17c180](https://github.com/juliansteenbakker/nordic_dfu/commit/c17c1804f092cd2d90cccd9c15bfd4748898d78a))
+* **android:** don't attribute an earlier engine's DFU events to a new one ([#347](https://github.com/juliansteenbakker/nordic_dfu/issues/347)) ([6c46c71](https://github.com/juliansteenbakker/nordic_dfu/commit/6c46c71e2a259b3d63c0dff5f943ae6e50119985))
+* **android:** don't drop bootloader events when retrying a device ([#346](https://github.com/juliansteenbakker/nordic_dfu/issues/346)) ([b2da0d8](https://github.com/juliansteenbakker/nordic_dfu/commit/b2da0d873b1d8cfba3dda9a89f022108741720a6))
+* **android:** refuse a DFU on an address adjacent to a running one ([#348](https://github.com/juliansteenbakker/nordic_dfu/issues/348)) ([af90105](https://github.com/juliansteenbakker/nordic_dfu/commit/af90105f5713c018d73190cdcf9a10381ce5b040))
+* **android:** resend an abort the DFU service missed while starting ([#352](https://github.com/juliansteenbakker/nordic_dfu/issues/352)) ([c255dbd](https://github.com/juliansteenbakker/nordic_dfu/commit/c255dbddd6d8ec709bdad616101e32b5931f26b5))
+* **android:** validate the address and permission before starting ([#345](https://github.com/juliansteenbakker/nordic_dfu/issues/345)) ([a1fb2fd](https://github.com/juliansteenbakker/nordic_dfu/commit/a1fb2fd5d0c0f42682c6710f14ec07d0e3375b17))
+* **apple:** raise minimum iOS version to 12.0 ([#349](https://github.com/juliansteenbakker/nordic_dfu/issues/349)) ([afe5c70](https://github.com/juliansteenbakker/nordic_dfu/commit/afe5c705babfcdf412f3cedab3aad048add8eae5))
+* **apple:** reject packet receipt notification values out of range ([#354](https://github.com/juliansteenbakker/nordic_dfu/issues/354)) ([d5ccb97](https://github.com/juliansteenbakker/nordic_dfu/commit/d5ccb976d057c1b029956b0e1d761d94b2877bae))
+* **apple:** report aborts that happen before the transfer starts ([#342](https://github.com/juliansteenbakker/nordic_dfu/issues/342)) ([f4c0c1b](https://github.com/juliansteenbakker/nordic_dfu/commit/f4c0c1bd6185304c85deef8b4031ec1036ed5828))
+* **apple:** stop logging every data packet ([#353](https://github.com/juliansteenbakker/nordic_dfu/issues/353)) ([65ed608](https://github.com/juliansteenbakker/nordic_dfu/commit/65ed608042e5e019604d6c235aa84783f357d23f))
+* refuse a second startDfu for a device that is already updating ([#344](https://github.com/juliansteenbakker/nordic_dfu/issues/344)) ([073ffcc](https://github.com/juliansteenbakker/nordic_dfu/commit/073ffccf349d344e6bdf8bed1a67ba196d440685))
+
+
+### Dependencies
+
+* bump gradle-wrapper from 9.7.1 to 9.8.1 in /android ([#325](https://github.com/juliansteenbakker/nordic_dfu/issues/325)) ([c0f5bd6](https://github.com/juliansteenbakker/nordic_dfu/commit/c0f5bd6106b8ab505cb548cf021ee795f0812bcb))
+* bump gradle-wrapper from 9.8.1 to 9.9.3 in /android ([#332](https://github.com/juliansteenbakker/nordic_dfu/issues/332)) ([d341c39](https://github.com/juliansteenbakker/nordic_dfu/commit/d341c3963853c1222caeba70d5e16489c2a316dc))
+* bump very_good_analysis from 10.3.0 to 11.0.0 ([#315](https://github.com/juliansteenbakker/nordic_dfu/issues/315)) ([c5f7e79](https://github.com/juliansteenbakker/nordic_dfu/commit/c5f7e79fa9ce8adc2ff59322e1621fe1763ffd4c))
+
 ## [8.1.0](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.0.0...v8.1.0) (2026-09-07)
 
 

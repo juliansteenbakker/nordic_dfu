@@ -25,6 +25,9 @@ updates:
       github-actions:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     commit-message:
       prefix: chore
       include: scope
@@ -48,6 +51,9 @@ updates:
       example-android:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     commit-message:
       prefix: chore
       include: scope
@@ -64,16 +70,23 @@ updates:
       prefix: deps
       prefix-development: chore
 
+  # The example resolves the plugin through a path dependency. Dependabot would
+  # pin it to the released version, which breaks resolution on the next bump.
   - package-ecosystem: pub
     directory: /example
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: nordic_dfu
     groups:
       example-dart:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     commit-message:
       prefix: chore
       include: scope
