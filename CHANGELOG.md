@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.2.0](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.1.1...v8.2.0) (2026-12-11)
+
+
+### Features
+
+* add a Dart Secure DFU engine for platforms without a native library ([#334](https://github.com/juliansteenbakker/nordic_dfu/issues/334)) ([a165c79](https://github.com/juliansteenbakker/nordic_dfu/commit/a165c79d48f5ce9089c5374999550f55a69e8538))
+
 ## [8.1.1](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.1.0...v8.1.1) (2026-12-11)
 
 
