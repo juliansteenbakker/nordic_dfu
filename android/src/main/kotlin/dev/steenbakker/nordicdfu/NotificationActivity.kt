@@ -11,8 +11,7 @@ class NotificationActivity : Activity() {
         if (isTaskRoot) {
             // Start the app before finishing
             val pm = application.packageManager
-            val intent = pm.getLaunchIntentForPackage(application.packageName)
-            startActivity(intent)
+            pm.getLaunchIntentForPackage(application.packageName)?.let { startActivity(it) }
         }
 
         // Now finish, which will drop the user in to the activity that was at the top
