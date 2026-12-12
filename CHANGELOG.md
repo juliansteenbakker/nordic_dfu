@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.2.0](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.1.1...v8.2.0) (2026-12-12)
+
+
+### Features
+
+* add a Dart Secure DFU engine for platforms without a native library ([#334](https://github.com/juliansteenbakker/nordic_dfu/issues/334)) ([a165c79](https://github.com/juliansteenbakker/nordic_dfu/commit/a165c79d48f5ce9089c5374999550f55a69e8538))
+* add Windows support with nordic_dfu_ble_central ([#335](https://github.com/juliansteenbakker/nordic_dfu/issues/335)) ([b76b483](https://github.com/juliansteenbakker/nordic_dfu/commit/b76b48321ef440083d32875a40a0767b78ff29c4))
+* run nordic_dfu_ble_central on Linux and the web ([#341](https://github.com/juliansteenbakker/nordic_dfu/issues/341)) ([0123593](https://github.com/juliansteenbakker/nordic_dfu/commit/0123593ce78da5da09aa457a5d5bda8f157cc1bc))
+* support Legacy DFU in the Dart engine ([#336](https://github.com/juliansteenbakker/nordic_dfu/issues/336)) ([5e7a9fb](https://github.com/juliansteenbakker/nordic_dfu/commit/5e7a9fb506fdc11d0694e6cc2867a9a03da836b5))
+
+
+### Dependencies
+
+* bump no.nordicsemi.android:dfu from 2.11.0 to 2.12.0 in /android ([#358](https://github.com/juliansteenbakker/nordic_dfu/issues/358)) ([131b1d8](https://github.com/juliansteenbakker/nordic_dfu/commit/131b1d8a16bd77fa81bcf7968fb78121a57d45ec))
+
 ## [8.1.1](https://github.com/juliansteenbakker/nordic_dfu/compare/v8.1.0...v8.1.1) (2026-12-11)
 
 
