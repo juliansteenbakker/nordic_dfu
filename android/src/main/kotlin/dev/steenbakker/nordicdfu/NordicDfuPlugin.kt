@@ -89,6 +89,7 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
         val startAsForegroundService = call.argument<Boolean>("startAsForegroundService")
         val numberOfPackets = call.argument<Int>("numberOfPackets")
         val dataDelay = call.argument<Int>("dataDelay")
+        val executeInitDelay = call.argument<Int>("executeInitDelay")
         val numberOfRetries = call.argument<Int>("numberOfRetries")
 
         val rebootTime = call.argument<Int>("rebootTime")?.toLong()
@@ -164,6 +165,7 @@ class NordicDfuPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHan
             startAsForegroundService = startAsForegroundService,
             numberOfPackets = numberOfPackets,
             dataDelay = dataDelay,
+            executeInitDelay = executeInitDelay,
             numberOfRetries = numberOfRetries,
             rebootTime = rebootTime,
             mbrSize = mbrSize,

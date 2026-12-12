@@ -9,6 +9,7 @@ class AndroidParameters {
     this.restoreBond,
     this.startAsForegroundService,
     this.dataDelay = 400,
+    this.executeInitDelay,
     this.numberOfRetries = 10,
     this.rebootTime,
     this.mbrSize,
@@ -72,6 +73,12 @@ class AndroidParameters {
   /// Default: 400
   final int dataDelay;
 
+  /// Sets a delay in milliseconds before the init packet is executed in Secure DFU.
+  ///
+  /// A workaround for bootloaders that are not ready to execute the init packet
+  /// right after receiving it. Ignored by Legacy DFU. Defaults to 0.
+  final int? executeInitDelay;
+
   /// Sets the number of retries that the DFU service will use to complete DFU. The default value is 0, for backwards compatibility reason.
   ///
   /// If the given value is greater than 0, the service will restart itself at most max times in case of an undesired
@@ -118,6 +125,7 @@ class AndroidParameters {
         'restoreBond': restoreBond,
         'startAsForegroundService': startAsForegroundService,
         'dataDelay': dataDelay,
+        'executeInitDelay': executeInitDelay,
         'numberOfRetries': numberOfRetries,
         'rebootTime': rebootTime,
         'mbrSize': mbrSize,
