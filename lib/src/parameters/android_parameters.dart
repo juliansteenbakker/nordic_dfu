@@ -111,10 +111,10 @@ class AndroidParameters {
 
   /// Disables requesting a higher MTU, keeping the link at the default size.
   ///
-  /// Needed for targets that grant a large MTU but declare a smaller DFU packet
-  /// characteristic, such as Legacy DFU with its 20 byte limit. Their writes are
-  /// rejected at the ATT layer, and since data packets are sent without
-  /// response, the transfer stalls without reporting an error.
+  /// Needed for Secure DFU targets that grant a large MTU but declare a smaller
+  /// DFU packet characteristic. Their writes are rejected at the ATT layer, and
+  /// since data packets are sent without response, the transfer stalls without
+  /// reporting an error. Legacy DFU does not request a higher MTU anyway.
   final bool? disableMtuRequest;
 
   /// Converts AndroidParameters into a json object.
