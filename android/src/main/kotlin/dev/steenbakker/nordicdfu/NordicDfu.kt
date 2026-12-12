@@ -128,6 +128,9 @@ class NordicDfu(private val context: Context, private val callback: DfuCallback)
         config.dataDelay?.let {
             starter.setPrepareDataObjectDelay(it.toLong())
         }
+        config.executeInitDelay?.let {
+            starter.setExecuteInitDelay(it.toLong())
+        }
         config.numberOfRetries?.let {
             starter.setNumberOfRetries(it)
         }

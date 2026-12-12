@@ -50,5 +50,5 @@ if (extensions.findByName("kotlin") != null) {
 }
 
 dependencies {
-    implementation("no.nordicsemi.android:dfu:2.11.0")
+    implementation("no.nordicsemi.android:dfu:2.12.0")
 }

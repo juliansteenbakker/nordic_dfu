@@ -16,6 +16,7 @@ data class DfuConfig(
     val startAsForegroundService: Boolean?,
     val numberOfPackets: Int?,
     val dataDelay: Int?,
+    val executeInitDelay: Int?,
     val numberOfRetries: Int?,
     val rebootTime: Long?,
     val mbrSize: Int?,

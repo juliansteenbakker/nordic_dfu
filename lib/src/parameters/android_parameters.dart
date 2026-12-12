@@ -9,6 +9,7 @@ class AndroidParameters {
     this.restoreBond,
     this.startAsForegroundService,
     this.dataDelay = 400,
+    this.executeInitDelay,
     this.numberOfRetries = 10,
     this.rebootTime,
     this.mbrSize,
@@ -72,6 +73,12 @@ class AndroidParameters {
   /// Default: 400
   final int dataDelay;
 
+  /// Sets a delay in milliseconds before the init packet is executed in Secure DFU.
+  ///
+  /// A workaround for bootloaders that are not ready to execute the init packet
+  /// right after receiving it. Ignored by Legacy DFU. Defaults to 0.
+  final int? executeInitDelay;
+
   /// Sets the number of retries that the DFU service will use to complete DFU. The default value is 0, for backwards compatibility reason.
   ///
   /// If the given value is greater than 0, the service will restart itself at most max times in case of an undesired
@@ -104,10 +111,10 @@ class AndroidParameters {
 
   /// Disables requesting a higher MTU, keeping the link at the default size.
   ///
-  /// Needed for targets that grant a large MTU but declare a smaller DFU packet
-  /// characteristic, such as Legacy DFU with its 20 byte limit. Their writes are
-  /// rejected at the ATT layer, and since data packets are sent without
-  /// response, the transfer stalls without reporting an error.
+  /// Needed for Secure DFU targets that grant a large MTU but declare a smaller
+  /// DFU packet characteristic. Their writes are rejected at the ATT layer, and
+  /// since data packets are sent without response, the transfer stalls without
+  /// reporting an error. Legacy DFU does not request a higher MTU anyway.
   final bool? disableMtuRequest;
 
   /// Converts AndroidParameters into a json object.
@@ -118,6 +125,7 @@ class AndroidParameters {
         'restoreBond': restoreBond,
         'startAsForegroundService': startAsForegroundService,
         'dataDelay': dataDelay,
+        'executeInitDelay': executeInitDelay,
         'numberOfRetries': numberOfRetries,
         'rebootTime': rebootTime,
         'mbrSize': mbrSize,
