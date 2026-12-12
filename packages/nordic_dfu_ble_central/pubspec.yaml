@@ -1,6 +1,6 @@
 name: nordic_dfu_ble_central
 description: Runs nordic_dfu over flutter_ble_central, with Nordic DFU implemented in Dart. Supports Windows, Linux and the web.
-version: 0.0.0
+version: 1.0.0
 homepage: https://github.com/juliansteenbakker/nordic_dfu
 repository: https://github.com/juliansteenbakker/nordic_dfu/tree/master/packages/nordic_dfu_ble_central
 

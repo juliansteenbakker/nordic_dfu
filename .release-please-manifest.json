@@ -1,4 +1,4 @@
 {
-  ".": "8.1.1",
-  "packages/nordic_dfu_ble_central": "0.0.0"
+  ".": "8.2.0",
+  "packages/nordic_dfu_ble_central": "1.0.0"
 }
