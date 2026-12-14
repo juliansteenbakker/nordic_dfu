@@ -1,6 +1,6 @@
 name: nordic_dfu
 description: This library allows you to do a Device Firmware Update (DFU) of your nrf51 or nrf52 chip from Nordic Semiconductor. Fork of flutter-nordic-dfu.
-version: 8.1.1
+version: 8.2.0
 homepage: https://github.com/juliansteenbakker/nordic_dfu
 
 environment:
@@ -8,6 +8,7 @@ environment:
   flutter: ">=3.7.0"
 
 dependencies:
+  archive: ">=3.6.0 <5.0.0"
   flutter:
     sdk: flutter
 

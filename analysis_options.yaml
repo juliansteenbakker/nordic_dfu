@@ -10,3 +10,5 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    - packages/**
+    - tool/**

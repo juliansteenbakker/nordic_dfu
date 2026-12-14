@@ -1,0 +1,45 @@
+name: Publish nordic_dfu_ble_central to pub.dev
+
+# release-please tags this package's releases as "nordic_dfu_ble_central-v<version>".
+on:
+  push:
+    tags:
+      - "nordic_dfu_ble_central-v[0-9]+.[0-9]+.[0-9]+*"
+
+jobs:
+  publish:
+    if: github.repository == 'juliansteenbakker/nordic_dfu'
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      id-token: write # Required for pub.dev OIDC authentication.
+    defaults:
+      run:
+        working-directory: packages/nordic_dfu_ble_central
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      # See publish.yml: flutter-action does not fetch the OIDC token itself.
+      - uses: dart-lang/setup-dart@v1
+
+      # The root .pubignore keeps packages/ out of nordic_dfu, but pub applies
+      # it here too. The overrides point nordic_dfu at this repository, which
+      # a published package must not do.
+      - name: Prepare Package
+        run: rm ../../.pubignore pubspec_overrides.yaml example/pubspec_overrides.yaml
+
+      # A release of both packages tags them together, and the nordic_dfu
+      # version this package needs may not be on pub.dev yet.
+      - name: Wait For nordic_dfu
+        run: |
+          for attempt in $(seq 1 20); do
+            flutter pub get && exit 0
+            sleep 30
+          done
+          exit 1
+
+      - name: Publish
+        run: flutter pub publish --force

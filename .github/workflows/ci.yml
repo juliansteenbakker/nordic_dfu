@@ -130,6 +130,10 @@ jobs:
       - name: Lint Code
         run: flutter analyze ${{ matrix.analyze-paths }}
 
+      - name: Run Tests
+        if: matrix.name == 'latest'
+        run: flutter test
+
   formatting:
     name: Formatting
     needs: analysis
@@ -161,6 +165,46 @@ jobs:
 
       - name: Check Code Formatting
         run: dart format --set-exit-if-changed .
+
+  # nordic_dfu over flutter_ble_central, for Windows, Linux and the web, and
+  # the fake bootloader app.
+  packages:
+    name: ${{ matrix.package }}
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: nordic_dfu_ble_central
+            path: packages/nordic_dfu_ble_central
+          - package: fake_bootloader
+            path: tool/fake_bootloader
+    defaults:
+      run:
+        working-directory: ${{ matrix.path }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies
+        run: |
+          flutter pub get
+          if [ -d example ]; then (cd example && flutter pub get); fi
+
+      - name: Lint Code
+        run: flutter analyze .
+
+      - name: Run Tests
+        run: flutter test
 
   # The jobs below build the example app on every platform the plugin
   # supports. `flutter analyze` never compiles the Kotlin or Swift sources, so
@@ -252,3 +296,85 @@ jobs:
       - name: Build Example App
         working-directory: example
         run: flutter build macos --debug
+
+  build_windows:
+    name: Windows Build
+    needs: formatting
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      # Newer Windows runner images ship without unzip, which flutter-action
+      # needs whenever the Flutter cache misses.
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build windows --debug
+
+  build_linux:
+    name: Linux Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Linux Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build linux --debug
+
+  build_web:
+    name: Web Build
+    needs: formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Example Dependencies
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter pub get
+
+      - name: Build Example App
+        working-directory: packages/nordic_dfu_ble_central/example
+        run: flutter build web
